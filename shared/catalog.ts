@@ -93,6 +93,7 @@ export const LAIS_LASH_TYPE_SERVICE_IDS: string[] = [
   'lais_volume_brasileiro_express',
   'lais_5d',
   'lais_5d_express',
+  'lais_volume_6d',
   'lais_fox',
 ];
 
@@ -101,6 +102,7 @@ export const LAIS_SERVICES: ServiceItem[] = [
   { id: 'lais_volume_brasileiro_express', name: 'Volume Brasileiro Expresso', price: 100 },
   { id: 'lais_5d', name: '5D', price: 160 },
   { id: 'lais_5d_express', name: '5D Expresso', price: 135 },
+  { id: 'lais_volume_6d', name: 'Volume 6D', price: 170 },
   { id: 'lais_fox', name: 'Fox', price: 160 },
   { id: 'lais_efeito_sirena', name: 'Efeito sirena', price: 135 },
   { id: 'lais_sobrancelha', name: 'Sobrancelha', price: 35 },
@@ -279,6 +281,7 @@ const SERVICE_ID_CATEGORY_MAP: Record<string, ServiceCategoryId> = {
   lais_volume_brasileiro_express: 'extensao_cilios',
   lais_5d: 'extensao_cilios',
   lais_5d_express: 'extensao_cilios',
+  lais_volume_6d: 'extensao_cilios',
   lais_fox: 'extensao_cilios',
   lais_efeito_sirena: 'extensao_cilios',
   lais_sobrancelha: 'sobrancelhas',
@@ -316,6 +319,7 @@ export function classifyServiceCategory(
     if (
       norm.includes('volume brasileiro') ||
       norm.includes('5d') ||
+      norm.includes('6d') ||
       norm.includes('fox') ||
       norm.includes('sirena') ||
       norm.includes('cilios')
