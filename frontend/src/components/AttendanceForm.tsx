@@ -1681,13 +1681,9 @@ export function AttendanceForm({ professional, onBack }: AttendanceFormProps) {
                       </div>
                     )}
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-stretch">
                       {returnOptions
-                        .filter(
-                          (opt) =>
-                            opt.value === 'specific_date' ||
-                            opt.value === 'to_arrange',
-                        )
+                        .filter((opt) => opt.value === 'specific_date')
                         .map((opt) => {
                           const active = returnOption === opt.value;
                           return (
@@ -1715,6 +1711,12 @@ export function AttendanceForm({ professional, onBack }: AttendanceFormProps) {
                             </button>
                           );
                         })}
+
+                      <div className="min-h-[52px] px-4 py-3 rounded-2xl border border-brand/30 bg-brand-soft/60 flex items-center">
+                        <p className="text-sm sm:text-base font-medium text-brand-strong">
+                          Confirme sua data pelo WhatsApp.
+                        </p>
+                      </div>
                     </div>
 
                     {returnOption === 'specific_date' && (
@@ -1795,19 +1797,6 @@ export function AttendanceForm({ professional, onBack }: AttendanceFormProps) {
                             Formato 24h (ex: 09:00, 14:30)
                           </span>
                         </div>
-                      </div>
-                    )}
-
-                    {returnOption === 'to_arrange' && (
-                      <div className="p-4 sm:p-5 rounded-2xl bg-brand-soft border-2 border-brand/45 shadow-sm space-y-1.5">
-                        <p className="text-base font-bold text-brand-strong">
-                          Vamos combinar pelo WhatsApp! 🩷
-                        </p>
-                        <p className="text-sm sm:text-base text-text-primary leading-relaxed">
-                          {isDuda
-                            ? 'A Duda entrará em contato com você para escolher o melhor dia e horário para sua próxima manutenção.'
-                            : 'A Laís entrará em contato com você para escolher o melhor dia e horário para o seu retorno.'}
-                        </p>
                       </div>
                     )}
 
