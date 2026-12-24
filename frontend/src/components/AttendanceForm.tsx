@@ -256,6 +256,10 @@ export function AttendanceForm({ professional, onBack }: AttendanceFormProps) {
     'yes' | 'no' | null
   >(null);
   const [returnOption, setReturnOption] = useState<ReturnOption | null>(null);
+  const [customReturnDays, setCustomReturnDays] = useState('');
+  const [calculationBaseDate, setCalculationBaseDate] = useState<string>(() =>
+    getLocalDateISO(),
+  );
   const [specificReturnDate, setSpecificReturnDate] = useState('');
   const [selectedPreferredHour, setSelectedPreferredHour] = useState('');
   const [showExtraProceduresPicker, setShowExtraProceduresPicker] =
@@ -398,23 +402,32 @@ export function AttendanceForm({ professional, onBack }: AttendanceFormProps) {
     [isDuda, servicesCatalog, selectedServiceIds],
   );
 
-  const selectedReturnMeta = useMemo(
-    () => returnOptions.find((opt) => opt.value === returnOption) ?? null,
-    [returnOptions, returnOption],
-  );
+  const parsedCustomReturnDays = useMemo(() => {
+    const trimmed = customReturnDays.trim();
+    if (!/^\d+$/.test(trimmed)) return null;
+    const value = Number.parseInt(trimmed, 10);
+    if (!Number.isInteger(value) || value < 1 || value > 3650) return null;
+    return value;
+  }, [customReturnDays]);
+
+  const effectiveBaseDate = calculationBaseDate || serviceDate;
 
   const calculatedReturnDate = useMemo(() => {
-    if (!selectedReturnMeta || selectedReturnMeta.days === null) return null;
-    return calculateReturnDateISO(serviceDate, selectedReturnMeta.days);
-  }, [selectedReturnMeta, serviceDate]);
+    if (returnOption !== 'custom_days' || parsedCustomReturnDays === null) {
+      return null;
+    }
+    return calculateReturnDateISO(effectiveBaseDate, parsedCustomReturnDays);
+  }, [returnOption, parsedCustomReturnDays, effectiveBaseDate]);
 
   const wasAdjustedFromSunday = useMemo(() => {
-    if (!selectedReturnMeta || selectedReturnMeta.days === null) return false;
+    if (returnOption !== 'custom_days' || parsedCustomReturnDays === null) {
+      return false;
+    }
     return (
-      calculateReturnDateISO(serviceDate, selectedReturnMeta.days) !==
-      addDaysToISO(serviceDate, selectedReturnMeta.days)
+      calculateReturnDateISO(effectiveBaseDate, parsedCustomReturnDays) !==
+      addDaysToISO(effectiveBaseDate, parsedCustomReturnDays)
     );
-  }, [selectedReturnMeta, serviceDate]);
+  }, [returnOption, parsedCustomReturnDays, effectiveBaseDate]);
 
   const effectiveReturnDate = useMemo(() => {
     if (returnOption === 'specific_date') {
@@ -424,11 +437,15 @@ export function AttendanceForm({ professional, onBack }: AttendanceFormProps) {
   }, [returnOption, specificReturnDate, calculatedReturnDate]);
 
   const preferredTimesPayload = useMemo(() => {
-    if (!effectiveReturnDate || !isValidHHMMTime(selectedPreferredHour)) {
+    if (
+      returnOption !== 'specific_date' ||
+      !specificReturnDate ||
+      !isValidHHMMTime(selectedPreferredHour)
+    ) {
       return [];
     }
     return [selectedPreferredHour.trim()];
-  }, [effectiveReturnDate, selectedPreferredHour]);
+  }, [returnOption, specificReturnDate, selectedPreferredHour]);
 
   const preferredTimesSummary = useMemo(
     () => formatPreferredScheduleSummary(preferredTimesPayload),
@@ -510,6 +527,7 @@ export function AttendanceForm({ professional, onBack }: AttendanceFormProps) {
     setWantsToScheduleReturn(answer);
     if (answer === 'no') {
       setReturnOption('no_schedule');
+      setCustomReturnDays('');
       setSpecificReturnDate('');
       setSelectedPreferredHour('');
       setShowExtraProceduresPicker(false);
@@ -519,9 +537,25 @@ export function AttendanceForm({ professional, onBack }: AttendanceFormProps) {
     }
   }
 
+  function handleCustomDaysChange(rawValue: string) {
+    setErrorMessage('');
+    const digitsOnly = rawValue.replace(/\D/g, '').slice(0, 4);
+    setCustomReturnDays(digitsOnly);
+    if (digitsOnly.length > 0) {
+      setReturnOption('custom_days');
+      setSpecificReturnDate('');
+      setSelectedPreferredHour('');
+    } else if (returnOption === 'custom_days') {
+      setReturnOption(null);
+    }
+  }
+
   function handleSelectReturnOption(option: ReturnOption) {
     setErrorMessage('');
     setReturnOption(option);
+    if (option !== 'custom_days') {
+      setCustomReturnDays('');
+    }
     if (option === 'to_arrange' || option === 'no_schedule') {
       setSpecificReturnDate('');
       setSelectedPreferredHour('');
@@ -606,6 +640,8 @@ export function AttendanceForm({ professional, onBack }: AttendanceFormProps) {
     setSelectedAdditionals([]);
     setWantsToScheduleReturn(null);
     setReturnOption(null);
+    setCustomReturnDays('');
+    setCalculationBaseDate(getLocalDateISO());
     setSpecificReturnDate('');
     setSelectedPreferredHour('');
     setShowExtraProceduresPicker(false);
@@ -713,6 +749,16 @@ export function AttendanceForm({ professional, onBack }: AttendanceFormProps) {
     }
     if (
       wantsToScheduleReturn === 'yes' &&
+      returnOption === 'custom_days' &&
+      parsedCustomReturnDays === null
+    ) {
+      setErrorMessage(
+        'Por favor, digite uma quantidade válida de dias (número inteiro maior que zero).',
+      );
+      return false;
+    }
+    if (
+      wantsToScheduleReturn === 'yes' &&
       returnOption === 'specific_date' &&
       (!specificReturnDate || specificReturnDate < brazilToday)
     ) {
@@ -723,7 +769,8 @@ export function AttendanceForm({ professional, onBack }: AttendanceFormProps) {
     }
     if (
       wantsToScheduleReturn === 'yes' &&
-      effectiveReturnDate &&
+      returnOption === 'specific_date' &&
+      specificReturnDate &&
       !isValidHHMMTime(selectedPreferredHour)
     ) {
       setErrorMessage(
@@ -800,6 +847,10 @@ export function AttendanceForm({ professional, onBack }: AttendanceFormProps) {
         extraReturnServiceIds:
           returnOption === 'no_schedule' ? [] : extraReturnServiceIds,
         returnOption,
+        returnDays:
+          returnOption === 'custom_days' ? parsedCustomReturnDays : undefined,
+        returnBaseDate:
+          returnOption === 'custom_days' ? effectiveBaseDate : undefined,
         returnDate:
           returnOption === 'specific_date' ? specificReturnDate : undefined,
         preferredTimes: preferredTimesPayload,
@@ -872,10 +923,13 @@ export function AttendanceForm({ professional, onBack }: AttendanceFormProps) {
               <div className="flex justify-between gap-3">
                 <span className="text-text-secondary">Próxima manutenção</span>
                 <span className="font-medium text-text-primary">
-                  {getReturnOptionLabel(
-                    confirmation.returnOption,
-                    confirmation.professional,
-                  )}
+                  {confirmation.returnOption === 'custom_days' &&
+                  confirmation.returnDays
+                    ? `${confirmation.returnDays} ${confirmation.returnDays === 1 ? 'dia' : 'dias'}`
+                    : getReturnOptionLabel(
+                        confirmation.returnOption,
+                        confirmation.professional,
+                      )}
                 </span>
               </div>
               {confirmation.returnDate && (
@@ -883,7 +937,7 @@ export function AttendanceForm({ professional, onBack }: AttendanceFormProps) {
                   <span className="text-text-secondary">
                     {confirmation.returnOption === 'specific_date'
                       ? 'Data escolhida'
-                      : 'Data prevista'}
+                      : 'Data calculada'}
                   </span>
                   <span className="font-semibold text-brand-strong tabular-nums">
                     {formatDateBR(confirmation.returnDate)}
@@ -925,7 +979,13 @@ export function AttendanceForm({ professional, onBack }: AttendanceFormProps) {
                   (svc) => svc.professional !== confirmation.professional,
                 )
                   ? 'Laís e Duda receberão sua solicitação conjunta com a data desejada para que cada uma combine e confirme seu próprio horário com você pelo WhatsApp.'
-                  : `${professionalName} verificará a disponibilidade na agenda e confirmará o horário com você pelo WhatsApp.`}
+                  : confirmation.returnOption === 'custom_days' &&
+                      !(
+                        confirmation.extraReturnServices &&
+                        confirmation.extraReturnServices.length > 0
+                      )
+                    ? 'Data calculada apenas para consulta — nenhum agendamento automático foi criado.'
+                    : `${professionalName} verificará a disponibilidade na agenda e confirmará o horário com você pelo WhatsApp.`}
               </p>
             )}
 
@@ -1533,9 +1593,101 @@ export function AttendanceForm({ professional, onBack }: AttendanceFormProps) {
                       Quando deseja fazer sua próxima manutenção?
                     </p>
 
+                    <div className="p-4 sm:p-5 rounded-2xl bg-surface border-2 border-brand/35 shadow-sm space-y-4">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                        <div>
+                          <label
+                            htmlFor="calculation-base-date"
+                            className="block text-sm font-semibold text-text-primary mb-1.5"
+                          >
+                            Data do último atendimento
+                          </label>
+                          <div className="relative">
+                            <Calendar className="w-4 h-4 text-brand absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                            <input
+                              id="calculation-base-date"
+                              type="date"
+                              value={effectiveBaseDate}
+                              onChange={(e) => {
+                                if (e.target.value) {
+                                  setCalculationBaseDate(e.target.value);
+                                }
+                                setErrorMessage('');
+                              }}
+                              className="w-full min-h-[50px] pl-10 pr-4 py-2.5 border rounded-2xl font-semibold tabular-nums field-control text-base"
+                            />
+                          </div>
+                        </div>
+
+                        <div>
+                          <label
+                            htmlFor="custom-return-days"
+                            className="block text-sm font-semibold text-text-primary mb-1.5"
+                          >
+                            Quantidade de dias
+                          </label>
+                          <div className="flex items-center gap-2.5">
+                            <input
+                              id="custom-return-days"
+                              type="number"
+                              inputMode="numeric"
+                              min={1}
+                              step={1}
+                              value={customReturnDays}
+                              onChange={(e) =>
+                                handleCustomDaysChange(e.target.value)
+                              }
+                              placeholder="Ex: 20"
+                              className="w-full min-h-[50px] px-4 py-2.5 border rounded-2xl font-semibold tabular-nums field-control text-base"
+                            />
+                            <span className="text-sm font-medium text-text-secondary shrink-0">
+                              {parsedCustomReturnDays === 1 ? 'dia' : 'dias'}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+
+                      {customReturnDays.trim().length > 0 &&
+                        parsedCustomReturnDays === null && (
+                          <p className="text-xs font-medium text-error">
+                            Informe um número inteiro maior que zero.
+                          </p>
+                        )}
+                    </div>
+
+                    {calculatedReturnDate && (
+                      <div className="p-4 sm:p-5 rounded-2xl bg-brand-soft border-2 border-brand/45 shadow-sm space-y-1.5">
+                        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                          <div className="flex items-center gap-2 text-brand-strong">
+                            <Calendar className="w-5 h-5 shrink-0" />
+                            <span className="text-sm sm:text-base font-semibold">
+                              Data calculada:
+                            </span>
+                          </div>
+                          <div className="sm:text-right">
+                            <div className="text-2xl sm:text-3xl font-bold tracking-tight text-brand-strong tabular-nums">
+                              {formatDateBR(calculatedReturnDate)}
+                            </div>
+                            {wasAdjustedFromSunday && (
+                              <p className="text-xs font-medium text-brand-strong/80 mt-0.5">
+                                Antecipado para sábado (domingo)
+                              </p>
+                            )}
+                          </div>
+                        </div>
+                        <p className="text-xs text-text-secondary">
+                          Apenas consulta · não cria agendamento automático.
+                        </p>
+                      </div>
+                    )}
+
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                       {returnOptions
-                        .filter((opt) => opt.value !== 'no_schedule')
+                        .filter(
+                          (opt) =>
+                            opt.value === 'specific_date' ||
+                            opt.value === 'to_arrange',
+                        )
                         .map((opt) => {
                           const active = returnOption === opt.value;
                           return (
@@ -1564,35 +1716,6 @@ export function AttendanceForm({ professional, onBack }: AttendanceFormProps) {
                           );
                         })}
                     </div>
-
-                    {calculatedReturnDate && (
-                      <div className="p-4 sm:p-5 rounded-2xl bg-brand-soft border-2 border-brand/45 shadow-sm space-y-3">
-                        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-                          <div className="flex items-center gap-2 text-brand-strong">
-                            <Calendar className="w-5 h-5 shrink-0" />
-                            <span className="text-sm sm:text-base font-semibold">
-                              Data prevista ({selectedReturnMeta?.days} dias):
-                            </span>
-                          </div>
-                          <div className="sm:text-right">
-                            <div className="text-2xl sm:text-3xl font-bold tracking-tight text-brand-strong tabular-nums">
-                              {formatDateBR(calculatedReturnDate)}
-                            </div>
-                            {wasAdjustedFromSunday && (
-                              <p className="text-xs font-medium text-brand-strong/80 mt-0.5">
-                                Antecipado para sábado (domingo)
-                              </p>
-                            )}
-                          </div>
-                        </div>
-
-                        <p className="pt-3 border-t border-border/80 text-sm sm:text-base font-medium text-brand-strong leading-relaxed">
-                          {isDuda
-                            ? 'A Duda consultará a disponibilidade para o dia escolhido e entrará em contato para definir o melhor horário. 🩷'
-                            : 'A Laís consultará a disponibilidade para o dia escolhido e entrará em contato pelo WhatsApp para definir o melhor horário. 🩷'}
-                        </p>
-                      </div>
-                    )}
 
                     {returnOption === 'specific_date' && (
                       <div className="p-4 sm:p-5 rounded-2xl bg-brand-soft border-2 border-brand/45 shadow-sm space-y-3.5">
@@ -1634,7 +1757,7 @@ export function AttendanceForm({ professional, onBack }: AttendanceFormProps) {
                       </div>
                     )}
 
-                    {effectiveReturnDate && (
+                    {returnOption === 'specific_date' && specificReturnDate && (
                       <div className="p-4 sm:p-5 rounded-2xl bg-surface border-2 border-brand/35 shadow-sm space-y-3.5">
                         <div className="space-y-1">
                           <label
@@ -2010,9 +2133,11 @@ export function AttendanceForm({ professional, onBack }: AttendanceFormProps) {
                       Próximo retorno solicitado
                     </dt>
                     <dd className="font-semibold text-text-primary sm:text-right">
-                      {returnOption
-                        ? getReturnOptionLabel(returnOption, professional)
-                        : '—'}
+                      {returnOption === 'custom_days' && parsedCustomReturnDays
+                        ? `${parsedCustomReturnDays} ${parsedCustomReturnDays === 1 ? 'dia' : 'dias'}`
+                        : returnOption
+                          ? getReturnOptionLabel(returnOption, professional)
+                          : '—'}
                     </dd>
                   </div>
 
@@ -2021,7 +2146,7 @@ export function AttendanceForm({ professional, onBack }: AttendanceFormProps) {
                       <dt className="text-text-secondary">
                         {returnOption === 'specific_date'
                           ? 'Data escolhida para retorno'
-                          : 'Data prevista de retorno'}
+                          : 'Data calculada'}
                       </dt>
                       <dd className="font-semibold text-brand-strong tabular-nums sm:text-right">
                         {formatDateBR(effectiveReturnDate)}

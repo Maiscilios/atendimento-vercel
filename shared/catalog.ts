@@ -7,6 +7,7 @@ export type ReturnOption =
   | '20_days'
   | '25_days'
   | '30_days'
+  | 'custom_days'
   | 'to_arrange'
   | 'specific_date'
   | 'no_schedule';
@@ -213,6 +214,7 @@ export const STUDIO_RETURN_OPTIONS: ReturnOptionMeta[] = [
   { value: '20_days', label: '20 dias', days: 20 },
   { value: '25_days', label: '25 dias', days: 25 },
   { value: '30_days', label: '30 dias', days: 30 },
+  { value: 'custom_days', label: 'Quantidade de dias', days: null },
   {
     value: 'specific_date',
     label: 'Escolher uma data específica',
@@ -382,6 +384,9 @@ export function getReturnOptionLabel(
   option: ReturnOption,
   professional?: Professional,
 ): string {
+  if (option === 'custom_days') {
+    return 'Data calculada';
+  }
   if (option === 'specific_date') {
     return 'Data específica';
   }

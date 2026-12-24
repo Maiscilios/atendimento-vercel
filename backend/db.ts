@@ -81,7 +81,7 @@ const SCHEMA = `
     total_paid NUMERIC(12, 2) NOT NULL,
     commission_rate NUMERIC(5, 4) NOT NULL,
     commission_amount NUMERIC(12, 2) NOT NULL,
-    return_option TEXT NOT NULL CHECK(return_option IN ('15_days', '20_days', '25_days', '30_days', 'to_arrange', 'specific_date', 'no_schedule')),
+    return_option TEXT NOT NULL CHECK(return_option IN ('15_days', '20_days', '25_days', '30_days', 'custom_days', 'to_arrange', 'specific_date', 'no_schedule')),
     return_days INTEGER,
     return_date TEXT,
     preferred_times_json TEXT NOT NULL,
@@ -96,7 +96,7 @@ const SCHEMA = `
   ALTER TABLE attendances ADD COLUMN IF NOT EXISTS extra_return_services_json TEXT NOT NULL DEFAULT '[]';
   ALTER TABLE attendances DROP CONSTRAINT IF EXISTS attendances_return_option_check;
   ALTER TABLE attendances ADD CONSTRAINT attendances_return_option_check
-    CHECK(return_option IN ('15_days', '20_days', '25_days', '30_days', 'to_arrange', 'specific_date', 'no_schedule'));
+    CHECK(return_option IN ('15_days', '20_days', '25_days', '30_days', 'custom_days', 'to_arrange', 'specific_date', 'no_schedule'));
 
   CREATE UNIQUE INDEX IF NOT EXISTS idx_attendances_idempotency
     ON attendances(idempotency_key)
@@ -160,7 +160,7 @@ const SCHEMA = `
     whatsapp TEXT NOT NULL,
     whatsapp_digits TEXT NOT NULL,
     service_date TEXT NOT NULL,
-    return_option TEXT NOT NULL CHECK(return_option IN ('15_days', '20_days', '25_days', '30_days', 'to_arrange', 'specific_date', 'no_schedule')),
+    return_option TEXT NOT NULL CHECK(return_option IN ('15_days', '20_days', '25_days', '30_days', 'custom_days', 'to_arrange', 'specific_date', 'no_schedule')),
     return_date TEXT,
     desired_time TEXT,
     source TEXT NOT NULL DEFAULT 'attendance_form',
@@ -181,7 +181,7 @@ const SCHEMA = `
   ALTER TABLE return_requests ALTER COLUMN source_attendance_id DROP NOT NULL;
   ALTER TABLE return_requests DROP CONSTRAINT IF EXISTS return_requests_return_option_check;
   ALTER TABLE return_requests ADD CONSTRAINT return_requests_return_option_check
-    CHECK(return_option IN ('15_days', '20_days', '25_days', '30_days', 'to_arrange', 'specific_date', 'no_schedule'));
+    CHECK(return_option IN ('15_days', '20_days', '25_days', '30_days', 'custom_days', 'to_arrange', 'specific_date', 'no_schedule'));
   ALTER TABLE return_requests ADD COLUMN IF NOT EXISTS desired_time TEXT;
   ALTER TABLE return_requests ADD COLUMN IF NOT EXISTS source TEXT NOT NULL DEFAULT 'attendance_form';
   ALTER TABLE return_requests ADD COLUMN IF NOT EXISTS notes TEXT NOT NULL DEFAULT '';
@@ -1161,7 +1161,10 @@ export async function insertAttendance(
       memoryAttendanceIdempotency.set(idempotencyKey, id);
     }
 
-    if (input.returnOption !== 'no_schedule') {
+    if (
+      input.returnOption !== 'no_schedule' &&
+      (input.returnOption !== 'custom_days' || extraReturnServices.length > 0)
+    ) {
       const grouped = buildGroupedReturnProcedures(
         input.professional,
         input.services,
@@ -1376,7 +1379,10 @@ export async function insertAttendance(
       savedRecord = mapAttendanceRow(created);
     }
 
-    if (input.returnOption !== 'no_schedule') {
+    if (
+      input.returnOption !== 'no_schedule' &&
+      (input.returnOption !== 'custom_days' || extraReturnServices.length > 0)
+    ) {
       const grouped = buildGroupedReturnProcedures(
         input.professional,
         input.services,

@@ -146,6 +146,8 @@ export interface SubmitAttendancePayload {
   additionals: string[];
   extraReturnServiceIds?: string[];
   returnOption: ReturnOption;
+  returnDays?: number | null;
+  returnBaseDate?: string | null;
   returnDate?: string | null;
   preferredTimes: string[];
   serviceDate: string;
@@ -159,6 +161,7 @@ export interface SubmissionConfirmation {
   serviceDate: string;
   createdAt?: string;
   returnOption: ReturnOption;
+  returnDays?: number | null;
   returnDate: string | null;
   preferredTimes: string[];
   returnStatus: string;

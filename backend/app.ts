@@ -801,9 +801,31 @@ export function createApiApp() {
         ? body.serviceDate
         : getBrazilTodayISO();
 
-      const returnDays = returnOptionMeta.days;
+      let returnDays: number | null = returnOptionMeta.days;
       let returnDate: string | null = null;
-      if (returnOptionMeta.value === 'specific_date') {
+      if (returnOptionMeta.value === 'custom_days') {
+        const rawDays = (body as { returnDays?: unknown }).returnDays;
+        const rawBaseDate = (body as { returnBaseDate?: unknown }).returnBaseDate;
+        const parsedDays =
+          typeof rawDays === 'number'
+            ? rawDays
+            : typeof rawDays === 'string' && /^\d+$/.test(rawDays.trim())
+              ? Number.parseInt(rawDays.trim(), 10)
+              : Number.NaN;
+        if (
+          !Number.isInteger(parsedDays) ||
+          parsedDays < 1 ||
+          parsedDays > 3650
+        ) {
+          res.status(400).json({
+            error: 'Informe uma quantidade válida de dias (número inteiro maior que zero).',
+          });
+          return;
+        }
+        const baseDate = isValidISODate(rawBaseDate) ? rawBaseDate : serviceDate;
+        returnDays = parsedDays;
+        returnDate = calculateReturnDateISO(baseDate, parsedDays);
+      } else if (returnOptionMeta.value === 'specific_date') {
         if (!isValidISODate(body.returnDate)) {
           res.status(400).json({
             error: 'Selecione no calendário uma data válida para o retorno.',
@@ -853,9 +875,6 @@ export function createApiApp() {
         }
       }
 
-      const returnStatus =
-        returnOptionMeta.value === 'no_schedule' ? 'not_applicable' : 'waiting';
-
       const extraReturnServices: ExtraReturnService[] = [];
       if (
         returnOptionMeta.value !== 'no_schedule' &&
@@ -871,6 +890,13 @@ export function createApiApp() {
           }
         }
       }
+
+      const returnStatus =
+        returnOptionMeta.value === 'no_schedule' ||
+        (returnOptionMeta.value === 'custom_days' &&
+          extraReturnServices.length === 0)
+          ? 'not_applicable'
+          : 'waiting';
 
       const commissionRate = professional === 'duda' ? 0.25 : 0;
       const commissionAmount =
@@ -915,6 +941,7 @@ export function createApiApp() {
           serviceDate: record.serviceDate,
           createdAt: record.createdAt,
           returnOption: record.returnOption,
+          returnDays: record.returnDays,
           returnDate: record.returnDate,
           preferredTimes: record.preferredTimes,
           returnStatus: record.returnStatus,
