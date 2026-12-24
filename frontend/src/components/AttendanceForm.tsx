@@ -22,8 +22,6 @@ import {
   LAIS_LASH_TYPE_SERVICE_IDS,
   LAIS_RETURN_OPTIONS,
   LAIS_SERVICES,
-  RETURN_ANY_TIME_LABEL,
-  RETURN_AVAILABLE_HOURS,
   addDaysToISO,
   calculateReturnDateISO,
   findStudioServiceById,
@@ -36,6 +34,7 @@ import {
   getLocalDateISO,
   getReturnOptionLabel,
   getServicesCatalog,
+  isValidHHMMTime,
   normalizeWhatsAppDigits,
   parseCurrencyInput,
   type ExtraReturnService,
@@ -43,6 +42,7 @@ import {
   type Professional,
   type ReturnOption,
 } from '../../../shared/catalog';
+import { formatTimeInputHHMM } from './AgendaBookingModal';
 import {
   lookupClientsByWhatsapp,
   submitAttendance,
@@ -257,12 +257,7 @@ export function AttendanceForm({ professional, onBack }: AttendanceFormProps) {
   >(null);
   const [returnOption, setReturnOption] = useState<ReturnOption | null>(null);
   const [specificReturnDate, setSpecificReturnDate] = useState('');
-  const [timePreferenceMode, setTimePreferenceMode] = useState<
-    'specific_time' | 'any_time' | null
-  >(null);
-  const [selectedPreferredHour, setSelectedPreferredHour] = useState<
-    string | null
-  >(null);
+  const [selectedPreferredHour, setSelectedPreferredHour] = useState('');
   const [showExtraProceduresPicker, setShowExtraProceduresPicker] =
     useState(false);
   const [extraReturnServiceIds, setExtraReturnServiceIds] = useState<string[]>(
@@ -429,10 +424,11 @@ export function AttendanceForm({ professional, onBack }: AttendanceFormProps) {
   }, [returnOption, specificReturnDate, calculatedReturnDate]);
 
   const preferredTimesPayload = useMemo(() => {
-    if (!effectiveReturnDate || !timePreferenceMode) return [];
-    if (timePreferenceMode === 'any_time') return [RETURN_ANY_TIME_LABEL];
-    return selectedPreferredHour ? [selectedPreferredHour] : [];
-  }, [effectiveReturnDate, timePreferenceMode, selectedPreferredHour]);
+    if (!effectiveReturnDate || !isValidHHMMTime(selectedPreferredHour)) {
+      return [];
+    }
+    return [selectedPreferredHour.trim()];
+  }, [effectiveReturnDate, selectedPreferredHour]);
 
   const preferredTimesSummary = useMemo(
     () => formatPreferredScheduleSummary(preferredTimesPayload),
@@ -515,8 +511,7 @@ export function AttendanceForm({ professional, onBack }: AttendanceFormProps) {
     if (answer === 'no') {
       setReturnOption('no_schedule');
       setSpecificReturnDate('');
-      setTimePreferenceMode(null);
-      setSelectedPreferredHour(null);
+      setSelectedPreferredHour('');
       setShowExtraProceduresPicker(false);
       setExtraReturnServiceIds([]);
     } else if (returnOption === 'no_schedule') {
@@ -529,8 +524,7 @@ export function AttendanceForm({ professional, onBack }: AttendanceFormProps) {
     setReturnOption(option);
     if (option === 'to_arrange' || option === 'no_schedule') {
       setSpecificReturnDate('');
-      setTimePreferenceMode(null);
-      setSelectedPreferredHour(null);
+      setSelectedPreferredHour('');
     }
   }
 
@@ -539,17 +533,9 @@ export function AttendanceForm({ professional, onBack }: AttendanceFormProps) {
     setSpecificReturnDate(isoDate);
   }
 
-  function handleSelectTimePreferenceMode(mode: 'specific_time' | 'any_time') {
+  function handlePreferredHourChange(rawValue: string) {
     setErrorMessage('');
-    setTimePreferenceMode(mode);
-    if (mode === 'any_time') {
-      setSelectedPreferredHour(null);
-    }
-  }
-
-  function handleSelectPreferredHour(hour: string) {
-    setErrorMessage('');
-    setSelectedPreferredHour((prev) => (prev === hour ? null : hour));
+    setSelectedPreferredHour(formatTimeInputHHMM(rawValue));
   }
 
   function handleWhatsappStep1Change(rawValue: string) {
@@ -621,8 +607,7 @@ export function AttendanceForm({ professional, onBack }: AttendanceFormProps) {
     setWantsToScheduleReturn(null);
     setReturnOption(null);
     setSpecificReturnDate('');
-    setTimePreferenceMode(null);
-    setSelectedPreferredHour(null);
+    setSelectedPreferredHour('');
     setShowExtraProceduresPicker(false);
     setExtraReturnServiceIds([]);
     setErrorMessage('');
@@ -739,21 +724,10 @@ export function AttendanceForm({ professional, onBack }: AttendanceFormProps) {
     if (
       wantsToScheduleReturn === 'yes' &&
       effectiveReturnDate &&
-      !timePreferenceMode
+      !isValidHHMMTime(selectedPreferredHour)
     ) {
       setErrorMessage(
-        'Por favor, escolha "Escolher um horário" ou "Qualquer horário".',
-      );
-      return false;
-    }
-    if (
-      wantsToScheduleReturn === 'yes' &&
-      effectiveReturnDate &&
-      timePreferenceMode === 'specific_time' &&
-      !selectedPreferredHour
-    ) {
-      setErrorMessage(
-        'Por favor, selecione um horário de preferência na lista.',
+        'Por favor, digite um horário válido no formato 24h (ex: 09:00, 14:30).',
       );
       return false;
     }
@@ -1661,118 +1635,43 @@ export function AttendanceForm({ professional, onBack }: AttendanceFormProps) {
                     )}
 
                     {effectiveReturnDate && (
-                      <div className="p-4 sm:p-5 rounded-2xl bg-surface border-2 border-brand/35 shadow-sm space-y-4">
+                      <div className="p-4 sm:p-5 rounded-2xl bg-surface border-2 border-brand/35 shadow-sm space-y-3.5">
                         <div className="space-y-1">
-                          <div className="flex items-center gap-2 text-brand-strong">
+                          <label
+                            htmlFor="return-preferred-time"
+                            className="flex items-center gap-2 text-brand-strong text-sm sm:text-base font-semibold"
+                          >
                             <Clock className="w-4 h-4 shrink-0" />
-                            <p className="text-sm sm:text-base font-semibold">
-                              Qual horário você prefere?
-                            </p>
-                          </div>
+                            <span>Qual horário você prefere?</span>
+                          </label>
                           <p className="text-xs text-text-secondary leading-relaxed">
-                            A escolha é uma preferência, não uma confirmação automática.{' '}
+                            Digite o horário desejado. A escolha é uma preferência, não uma confirmação automática.{' '}
                             {hasJointReturnBooking
                               ? 'A Laís e a Duda combinarão e confirmarão o horário definitivo com você pelo WhatsApp.'
                               : `A ${professionalName} combinará e confirmará o horário definitivo com você pelo WhatsApp.`}
                           </p>
                         </div>
 
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                          {(
-                            [
-                              {
-                                id: 'specific_time',
-                                label: 'Escolher um horário',
-                                description: 'Selecionar 1 horário de preferência',
-                              },
-                              {
-                                id: 'any_time',
-                                label: 'Qualquer horário',
-                                description: 'Tenho flexibilidade para combinar',
-                              },
-                            ] as const
-                          ).map((opt) => {
-                            const active = timePreferenceMode === opt.id;
-                            return (
-                              <button
-                                key={opt.id}
-                                type="button"
-                                onClick={() =>
-                                  handleSelectTimePreferenceMode(opt.id)
-                                }
-                                aria-pressed={active}
-                                className={`min-h-[56px] px-4 py-3 rounded-2xl border text-left flex items-center gap-3 transition-colors ${
-                                  active ? 'choice-selected' : 'choice-idle'
-                                }`}
-                              >
-                                <span
-                                  className={`w-4 h-4 rounded-full border flex items-center justify-center shrink-0 ${
-                                    active
-                                      ? 'border-brand-strong bg-surface'
-                                      : 'border-placeholder bg-surface'
-                                  }`}
-                                >
-                                  {active && (
-                                    <span className="w-2 h-2 rounded-full bg-brand-strong" />
-                                  )}
-                                </span>
-                                <span className="min-w-0">
-                                  <span className="block text-sm sm:text-base font-semibold">
-                                    {opt.label}
-                                  </span>
-                                  <span className="block text-xs text-text-secondary">
-                                    {opt.description}
-                                  </span>
-                                </span>
-                              </button>
-                            );
-                          })}
+                        <div className="max-w-xs">
+                          <div className="relative">
+                            <Clock className="w-4 h-4 text-brand absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                            <input
+                              id="return-preferred-time"
+                              type="text"
+                              inputMode="numeric"
+                              maxLength={5}
+                              value={selectedPreferredHour}
+                              onChange={(e) =>
+                                handlePreferredHourChange(e.target.value)
+                              }
+                              placeholder="Ex: 14:30"
+                              className="w-full min-h-[50px] pl-10 pr-4 py-2.5 border rounded-2xl font-semibold tabular-nums field-control text-base"
+                            />
+                          </div>
+                          <span className="mt-1.5 block text-xs text-text-secondary">
+                            Formato 24h (ex: 09:00, 14:30)
+                          </span>
                         </div>
-
-                        {timePreferenceMode === 'specific_time' && (
-                          <div className="space-y-2.5 pt-3 border-t border-border">
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                              <p className="text-sm font-semibold text-text-primary">
-                                Horários disponíveis (selecione 1 opção)
-                              </p>
-                              {selectedPreferredHour && (
-                                <span className="text-xs font-bold text-brand-strong tabular-nums">
-                                  Selecionado: {selectedPreferredHour}
-                                </span>
-                              )}
-                            </div>
-
-                            <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
-                              {RETURN_AVAILABLE_HOURS.map((hour) => {
-                                const active = selectedPreferredHour === hour;
-                                return (
-                                  <button
-                                    key={hour}
-                                    type="button"
-                                    onClick={() =>
-                                      handleSelectPreferredHour(hour)
-                                    }
-                                    aria-pressed={active}
-                                    className={`min-h-[42px] px-2.5 py-2 rounded-xl border text-sm font-semibold tabular-nums transition-colors ${
-                                      active ? 'choice-selected' : 'choice-idle'
-                                    }`}
-                                  >
-                                    {hour}
-                                  </button>
-                                );
-                              })}
-                            </div>
-                          </div>
-                        )}
-
-                        {timePreferenceMode === 'any_time' && (
-                          <div className="p-3.5 rounded-xl bg-brand-soft/65 border border-brand/35 text-xs sm:text-sm font-medium text-brand-strong leading-relaxed">
-                            Você informou flexibilidade de horário.{' '}
-                            {hasJointReturnBooking
-                              ? 'A Laís e a Duda entrarão em contato pelo WhatsApp para combinar os melhores horários disponíveis. 🩷'
-                              : `A ${professionalName} entrará em contato pelo WhatsApp para combinar o melhor horário disponível. 🩷`}
-                          </div>
-                        )}
                       </div>
                     )}
 
