@@ -780,6 +780,18 @@ export async function deleteSession(token: string): Promise<void> {
   await execute('DELETE FROM sessions WHERE token = $1', [token]);
 }
 
+export async function deleteUserSessions(userId: string): Promise<void> {
+  if (!isDatabaseConfigured()) {
+    for (const [token, session] of memorySessions.entries()) {
+      if (session.user_id === userId) {
+        memorySessions.delete(token);
+      }
+    }
+    return;
+  }
+  await execute('DELETE FROM sessions WHERE user_id = $1', [userId]);
+}
+
 export interface PublicRecognizedClient {
   id: string;
   name: string;

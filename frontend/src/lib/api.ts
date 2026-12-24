@@ -119,6 +119,17 @@ export async function changePasswordRequest(
   });
 }
 
+export async function resetPasswordWithKeyRequest(
+  username: 'lais' | 'duda',
+  recoveryKey: string,
+  newPassword: string
+): Promise<void> {
+  await apiFetch<{ ok: boolean }>('/api/auth/reset-password', {
+    method: 'POST',
+    body: JSON.stringify({ username, recoveryKey, newPassword }),
+  });
+}
+
 export interface PublicRecognizedClient {
   id: string;
   name: string;

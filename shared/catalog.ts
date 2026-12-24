@@ -222,7 +222,7 @@ export const STUDIO_RETURN_OPTIONS: ReturnOptionMeta[] = [
   },
   {
     value: 'to_arrange',
-    label: 'Prefiro combinar outra data',
+    label: 'Confirme sua data pelo WhatsApp',
     days: null,
   },
   { value: 'no_schedule', label: 'Não desejo agendar no momento', days: null },

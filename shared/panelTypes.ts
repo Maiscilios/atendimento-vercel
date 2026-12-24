@@ -31,6 +31,7 @@ export interface SetupStatus {
   laisConfigured: boolean;
   dudaConfigured: boolean;
   setupKeyRequired?: boolean;
+  recoveryKeyConfigured?: boolean;
 }
 
 export interface ClientNextAppointmentSummary {

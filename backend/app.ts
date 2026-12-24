@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { asyncHandler } from './async-handler.ts';
 import { getDatabase, isDatabaseConfigured } from './database.ts';
 import express from 'express';
@@ -68,6 +69,7 @@ import {
   createSession,
   deleteAttendanceById,
   deleteSession,
+  deleteUserSessions,
   findUserById,
   findUserByUsername,
   getAllCommissionPayoutsMap,
@@ -463,6 +465,38 @@ export function createApiApp() {
     }),
   );
 
+  const RESET_WINDOW_MS = 15 * 60 * 1000;
+  const RESET_MAX_ATTEMPTS = 5;
+  const resetAttempts = new Map<string, number[]>();
+
+  function verifyRecoveryKey(candidate: string, configured: string): boolean {
+    const a = crypto.createHash('sha256').update(candidate).digest();
+    const b = crypto.createHash('sha256').update(configured).digest();
+    return crypto.timingSafeEqual(a, b);
+  }
+
+  function isResetRateLimited(key: string): boolean {
+    const now = Date.now();
+    const recent = (resetAttempts.get(key) ?? []).filter(
+      (ts) => now - ts < RESET_WINDOW_MS,
+    );
+    if (recent.length === 0) {
+      resetAttempts.delete(key);
+      return false;
+    }
+    resetAttempts.set(key, recent);
+    return recent.length >= RESET_MAX_ATTEMPTS;
+  }
+
+  function recordResetFailure(key: string): void {
+    const now = Date.now();
+    const recent = (resetAttempts.get(key) ?? []).filter(
+      (ts) => now - ts < RESET_WINDOW_MS,
+    );
+    recent.push(now);
+    resetAttempts.set(key, recent);
+  }
+
   // Auth setup & login routes
   app.get(
     '/api/auth/setup-status',
@@ -470,6 +504,7 @@ export function createApiApp() {
       res.json({
         ...(await getSetupStatus()),
         setupKeyRequired: false,
+        recoveryKeyConfigured: Boolean((process.env.SETUP_KEY || '').trim()),
       });
     }),
   );
@@ -628,6 +663,73 @@ export function createApiApp() {
       }
 
       await updateUserPassword(userRow.id, newPassword.trim());
+      res.json({ ok: true });
+    }),
+  );
+
+  app.post(
+    '/api/auth/reset-password',
+    asyncHandler(async (req: Request, res: Response) => {
+      const { username, recoveryKey, newPassword } = req.body as {
+        username?: unknown;
+        recoveryKey?: unknown;
+        newPassword?: unknown;
+      };
+
+      if (username !== 'lais' && username !== 'duda') {
+        res.status(400).json({ error: 'Profissional inválida.' });
+        return;
+      }
+
+      const configuredKey = (process.env.SETUP_KEY || '').trim();
+      if (!configuredKey) {
+        res.status(503).json({
+          error:
+            username === 'duda'
+              ? 'O código de recuperação não está configurado no servidor. Peça para a Laís redefinir sua senha pelo painel administrativo.'
+              : 'O código de recuperação (SETUP_KEY) ainda não está configurado no servidor.',
+        });
+        return;
+      }
+
+      const rateKey = `${req.ip || 'unknown'}:${username}`;
+      if (isResetRateLimited(rateKey)) {
+        res.status(429).json({
+          error:
+            'Muitas tentativas incorretas. Aguarde 15 minutos antes de tentar novamente.',
+        });
+        return;
+      }
+
+      if (typeof recoveryKey !== 'string' || !recoveryKey.trim()) {
+        res.status(400).json({ error: 'Informe o código de recuperação.' });
+        return;
+      }
+
+      if (typeof newPassword !== 'string' || newPassword.trim().length < 6) {
+        res
+          .status(400)
+          .json({ error: 'A nova senha deve ter pelo menos 6 caracteres.' });
+        return;
+      }
+
+      if (!verifyRecoveryKey(recoveryKey.trim(), configuredKey)) {
+        recordResetFailure(rateKey);
+        res.status(403).json({ error: 'Código de recuperação incorreto.' });
+        return;
+      }
+
+      const userRow = await findUserByUsername(username);
+      if (!userRow) {
+        res.status(404).json({ error: 'Conta não encontrada.' });
+        return;
+      }
+
+      resetAttempts.delete(rateKey);
+      await updateUserPassword(userRow.id, newPassword.trim());
+      await deleteUserSessions(userRow.id);
+      clearSessionCookie(req, res);
+
       res.json({ ok: true });
     }),
   );
