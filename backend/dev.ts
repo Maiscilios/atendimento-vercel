@@ -12,9 +12,10 @@ async function start(): Promise<void> {
       server: { middlewareMode: true, hmr: false, ws: false },
       appType: 'spa',
     });
-    // Vite 8's dev client still invokes transport.connect() when hmr/ws are false.
-    // Skip the HMR WebSocket handshake so the preview does not throw
-    // "WebSocket closed without opened." errors.
+    // Vite 8's dev client still invokes transport.connect() when hmr/ws are false,
+    // and plugins (such as vite-plugin-pwa) still call import.meta.hot.send().
+    // Skip the HMR WebSocket handshake and turn unconnected send/invoke calls
+    // into clean no-ops so the preview does not throw HMR transport errors.
     app.get('/@vite/client', async (_req, res, next) => {
       try {
         const result = await vite.transformRequest('/@vite/client');
@@ -22,10 +23,19 @@ async function start(): Promise<void> {
           next();
           return;
         }
-        const code = result.code.replace(
-          'transport.connect(createHMRHandler(handleMessage));',
-          '/* HMR WebSocket disabled in middleware mode */',
-        );
+        const code = result.code
+          .replace(
+            'transport.connect(createHMRHandler(handleMessage));',
+            '/* HMR WebSocket disabled in middleware mode */',
+          )
+          .replace(
+            /else\s+throw\s+new\s+SendBeforeConnectError\("send was called before connect"\);/g,
+            'else return;',
+          )
+          .replace(
+            /else\s+throw\s+new\s+SendBeforeConnectError\("invoke was called before connect"\);/g,
+            'else return;',
+          );
         res.type('application/javascript').send(code);
       } catch (error) {
         next(error);
