@@ -1,12 +1,10 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import {
-  AlertCircle,
   ArrowLeft,
   ArrowRight,
   Check,
   CheckCircle2,
   Loader2,
-  Pencil,
   RefreshCw,
 } from 'lucide-react';
 import {
@@ -47,20 +45,18 @@ interface AttendanceFormProps {
   onBack: () => void;
 }
 
-type FormStep = 1 | 2 | 3 | 4;
+type FormStep = 1 | 2 | 3;
 
 const STEP_TITLES: Record<FormStep, string> = {
   1: 'Dados da cliente',
   2: 'Atendimento realizado',
   3: 'Próximo retorno',
-  4: 'Confirmar atendimento',
 };
 
 const PROGRESS_WIDTH_CLASS: Record<FormStep, string> = {
-  1: 'w-1/4',
-  2: 'w-2/4',
-  3: 'w-3/4',
-  4: 'w-full',
+  1: 'w-1/3',
+  2: 'w-2/3',
+  3: 'w-full',
 };
 
 function generateIdempotencyKey(): string {
@@ -126,8 +122,6 @@ export function AttendanceForm({ professional, onBack }: AttendanceFormProps) {
   const whatsappInputRef = useRef<HTMLInputElement | null>(null);
   const clientNameInputRef = useRef<HTMLInputElement | null>(null);
   const lookupAbortRef = useRef<AbortController | null>(null);
-  const totalEditRef = useRef<HTMLInputElement | null>(null);
-  const whatsappEditRef = useRef<HTMLInputElement | null>(null);
   const [errorMessage, setErrorMessage] = useState('');
   const [confirmation, setConfirmation] = useState<SubmissionConfirmation | null>(
     null,
@@ -218,26 +212,6 @@ export function AttendanceForm({ professional, onBack }: AttendanceFormProps) {
     recognizedWhatsappDigits,
   ]);
 
-  const selectedServices = useMemo(
-    () =>
-      servicesCatalog
-        .filter((service) => selectedServiceIds.includes(service.id))
-        .map((service) => {
-          if (
-            !isDuda &&
-            LAIS_LASH_TYPE_SERVICE_IDS.includes(service.id) &&
-            serviceAttendanceTypes[service.id]
-          ) {
-            return {
-              ...service,
-              name: `${service.name} — ${serviceAttendanceTypes[service.id]}`,
-            };
-          }
-          return service;
-        }),
-    [servicesCatalog, selectedServiceIds, isDuda, serviceAttendanceTypes],
-  );
-
   const selectedLashServicesNeedingType = useMemo(
     () =>
       isDuda
@@ -277,13 +251,6 @@ export function AttendanceForm({ professional, onBack }: AttendanceFormProps) {
     );
   }, [returnOption, parsedCustomReturnDays, effectiveBaseDate]);
 
-  const effectiveReturnDate = useMemo(() => {
-    if (returnOption === 'specific_date') {
-      return specificReturnDate || null;
-    }
-    return calculatedReturnDate;
-  }, [returnOption, specificReturnDate, calculatedReturnDate]);
-
   const preferredTimesPayload = useMemo(() => {
     if (
       returnOption !== 'specific_date' ||
@@ -294,11 +261,6 @@ export function AttendanceForm({ professional, onBack }: AttendanceFormProps) {
     }
     return [selectedPreferredHour.trim()];
   }, [returnOption, specificReturnDate, selectedPreferredHour]);
-
-  const preferredTimesSummary = useMemo(
-    () => formatPreferredScheduleSummary(preferredTimesPayload),
-    [preferredTimesPayload],
-  );
 
   const selectedExtraReturnServices = useMemo<ExtraReturnService[]>(
     () =>
@@ -651,15 +613,12 @@ export function AttendanceForm({ professional, onBack }: AttendanceFormProps) {
       if (validateStep2()) goToStep(3);
       return;
     }
-    if (step === 3) {
-      if (validateStep3()) goToStep(4);
-    }
   }
 
   async function handleFormSubmit(e: FormEvent) {
     e.preventDefault();
 
-    if (step < 4) {
+    if (step < 3) {
       handleNextFromStep();
       return;
     }
@@ -884,7 +843,7 @@ export function AttendanceForm({ professional, onBack }: AttendanceFormProps) {
           <div className="pb-5 border-b border-border">
             <div className="flex items-center justify-between gap-3 text-xs sm:text-sm">
               <span className="font-semibold text-brand-strong">
-                Etapa {step} de 4 · {STEP_TITLES[step]}
+                Etapa {step} de 3 · {STEP_TITLES[step]}
               </span>
               <span className="text-text-secondary tabular-nums whitespace-nowrap">
                 {professionalName} · {formatDateBR(serviceDate)}
@@ -895,8 +854,8 @@ export function AttendanceForm({ professional, onBack }: AttendanceFormProps) {
               role="progressbar"
               aria-valuenow={step}
               aria-valuemin={1}
-              aria-valuemax={4}
-              aria-label={`Etapa ${step} de 4: ${STEP_TITLES[step]}`}
+              aria-valuemax={3}
+              aria-label={`Etapa ${step} de 3: ${STEP_TITLES[step]}`}
             >
               <div
                 className={`h-full rounded-full bg-brand transition-all duration-200 ${PROGRESS_WIDTH_CLASS[step]}`}
@@ -1423,217 +1382,6 @@ export function AttendanceForm({ professional, onBack }: AttendanceFormProps) {
               />
             )}
 
-            {/* ETAPA 4 — Confirmar atendimento */}
-            {step === 4 && (
-              <section className="space-y-5">
-                <div>
-                  <h1 className="font-display text-3xl sm:text-4xl font-semibold text-brand-strong [text-wrap:balance]">
-                    Confirmar atendimento
-                  </h1>
-                  <p className="mt-1 text-sm sm:text-base text-text-secondary leading-relaxed">
-                    Confira os dados do seu atendimento com {professionalName}.
-                  </p>
-                </div>
-
-                {/* Valor total pago em destaque e editável diretamente */}
-                <div
-                  onClick={() => totalEditRef.current?.focus()}
-                  className="p-5 sm:p-6 rounded-2xl bg-brand-soft border-2 border-red-400 shadow-sm space-y-3 cursor-text"
-                >
-                  <div className="flex items-start gap-2.5 rounded-xl bg-red-50 border border-red-200 px-3.5 py-2.5">
-                    <AlertCircle className="w-5 h-5 text-red-600 shrink-0 mt-0.5" />
-                    <div className="space-y-0.5">
-                      <p className="text-sm sm:text-base font-bold text-red-600 leading-snug">
-                        Atenção: confira se o valor abaixo está correto
-                      </p>
-                      <p className="text-xs sm:text-sm font-medium text-red-600/90 leading-snug">
-                        Considere o valor total pago (com sinal e adicionais). Se
-                        precisar corrigir, toque no valor.
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center justify-between gap-2 pt-0.5">
-                    <label
-                      htmlFor="attendanceform-final-total"
-                      className="text-sm font-bold text-brand-strong uppercase tracking-wide"
-                    >
-                      Valor total pago
-                    </label>
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        totalEditRef.current?.focus();
-                        totalEditRef.current?.select();
-                      }}
-                      className="inline-flex items-center gap-1 text-xs font-semibold text-brand-strong hover:underline"
-                    >
-                      <Pencil className="w-3.5 h-3.5" />
-                      <span>Toque para editar</span>
-                    </button>
-                  </div>
-                  <div className="flex items-baseline gap-2.5 bg-surface border-2 border-brand/40 rounded-xl px-4 py-3.5 focus-within:border-brand-strong focus-within:ring-2 focus-within:ring-brand/25">
-                    <span className="text-2xl sm:text-3xl font-extrabold text-brand-strong select-none">
-                      R$
-                    </span>
-                    <input
-                      id="attendanceform-final-total"
-                      ref={totalEditRef}
-                      type="text"
-                      inputMode="decimal"
-                      aria-label="Valor total pago em reais"
-                      value={totalPaidInput}
-                      onChange={(e) => {
-                        setTotalPaidInput(
-                          e.target.value.replace(/[^\d.,]/g, ''),
-                        );
-                        setErrorMessage('');
-                      }}
-                      placeholder="0,00"
-                      className="w-full bg-transparent text-4xl sm:text-5xl font-extrabold text-brand-strong tabular-nums focus:outline-none placeholder:text-placeholder"
-                    />
-                  </div>
-                </div>
-
-                {/* Resumo limpo com divisórias sutis */}
-                <dl className="divide-y divide-border border-t border-b border-border text-sm sm:text-base">
-                  <div className="py-3.5 flex flex-col sm:flex-row sm:justify-between gap-1 sm:gap-4">
-                    <dt className="text-text-secondary">Nome</dt>
-                    <dd className="font-semibold text-text-primary sm:text-right">
-                      {clientName.trim()}
-                    </dd>
-                  </div>
-
-                  <div className="py-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 sm:gap-4">
-                    <div className="flex items-center justify-between gap-2">
-                      <label
-                        htmlFor="attendanceform-final-whatsapp"
-                        className="text-text-secondary"
-                      >
-                        WhatsApp
-                      </label>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          whatsappEditRef.current?.focus();
-                          whatsappEditRef.current?.select();
-                        }}
-                        className="sm:hidden inline-flex items-center gap-1 text-xs font-semibold text-brand-strong hover:underline"
-                      >
-                        <Pencil className="w-3 h-3" />
-                        <span>Editar</span>
-                      </button>
-                    </div>
-                    <div className="flex items-center gap-2 sm:justify-end">
-                      <input
-                        id="attendanceform-final-whatsapp"
-                        ref={whatsappEditRef}
-                        type="tel"
-                        inputMode="numeric"
-                        aria-label="WhatsApp da cliente"
-                        value={whatsapp}
-                        onChange={(e) => {
-                          setWhatsapp(formatBrazilPhone(e.target.value));
-                          setErrorMessage('');
-                        }}
-                        placeholder="(00) 00000-0000"
-                        className="w-full sm:w-44 min-h-[40px] px-3 py-1.5 rounded-xl bg-background border border-border font-semibold text-text-primary tabular-nums sm:text-right focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/20"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => {
-                          whatsappEditRef.current?.focus();
-                          whatsappEditRef.current?.select();
-                        }}
-                        className="hidden sm:inline-flex items-center gap-1 text-xs font-semibold text-brand-strong hover:underline shrink-0"
-                      >
-                        <Pencil className="w-3.5 h-3.5" />
-                        <span>Editar</span>
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="py-3.5 flex flex-col sm:flex-row sm:justify-between gap-1 sm:gap-4">
-                    <dt className="text-text-secondary shrink-0">
-                      Serviços realizados
-                    </dt>
-                    <dd className="font-semibold text-text-primary sm:text-right">
-                      <span>
-                        {selectedServices.map((s) => s.name).join(', ')}
-                      </span>
-                      {isDuda && selectedAdditionals.length > 0 && (
-                        <span className="block text-xs font-medium text-text-secondary mt-0.5">
-                          Adicionais: {selectedAdditionals.join(', ')}
-                        </span>
-                      )}
-                    </dd>
-                  </div>
-
-                  <div className="py-3.5 flex flex-col sm:flex-row sm:justify-between gap-1 sm:gap-4">
-                    <dt className="text-text-secondary">
-                      Próximo retorno solicitado
-                    </dt>
-                    <dd className="font-semibold text-text-primary sm:text-right">
-                      {returnOption === 'custom_days' && parsedCustomReturnDays
-                        ? `${parsedCustomReturnDays} ${parsedCustomReturnDays === 1 ? 'dia' : 'dias'}`
-                        : returnOption
-                          ? getReturnOptionLabel(returnOption, professional)
-                          : '—'}
-                    </dd>
-                  </div>
-
-                  {effectiveReturnDate && (
-                    <div className="py-3.5 flex flex-col sm:flex-row sm:justify-between gap-1 sm:gap-4">
-                      <dt className="text-text-secondary">
-                        {returnOption === 'specific_date'
-                          ? 'Data escolhida para retorno'
-                          : 'Data calculada'}
-                      </dt>
-                      <dd className="font-semibold text-brand-strong tabular-nums sm:text-right">
-                        {formatDateBR(effectiveReturnDate)}
-                      </dd>
-                    </div>
-                  )}
-
-                  {effectiveReturnDate && preferredTimesSummary && (
-                    <div className="py-3.5 flex flex-col sm:flex-row sm:justify-between gap-1 sm:gap-4">
-                      <dt className="text-text-secondary">
-                        Horário de preferência
-                      </dt>
-                      <dd className="font-semibold text-text-primary tabular-nums sm:text-right">
-                        {preferredTimesSummary}
-                      </dd>
-                    </div>
-                  )}
-
-                  {wantsToScheduleReturn === 'yes' &&
-                    selectedExtraReturnServices.length > 0 && (
-                      <div className="py-3.5 flex flex-col sm:flex-row sm:justify-between gap-1 sm:gap-4">
-                        <dt className="text-text-secondary shrink-0">
-                          Outros procedimentos no retorno
-                        </dt>
-                        <dd className="font-semibold text-text-primary sm:text-right">
-                          <span>
-                            {selectedExtraReturnServices
-                              .map(
-                                (svc) =>
-                                  `${svc.name} (${svc.professional === 'lais' ? 'Laís' : 'Duda'})`,
-                              )
-                              .join(', ')}
-                          </span>
-                          {hasJointReturnBooking && (
-                            <span className="block text-xs font-medium text-brand-strong mt-0.5">
-                              Agendamento conjunto · Laís e Duda
-                            </span>
-                          )}
-                        </dd>
-                      </div>
-                    )}
-                </dl>
-              </section>
-            )}
-
             {errorMessage && (
               <div className="p-3.5 rounded-2xl bg-error-soft border border-error-border text-sm font-medium text-error">
                 {errorMessage}
@@ -1661,11 +1409,11 @@ export function AttendanceForm({ professional, onBack }: AttendanceFormProps) {
                 </button>
               )}
 
-            {(step === 2 || step === 3) && (
+            {step === 2 && (
               <div className="grid grid-cols-2 gap-3 pt-1">
                 <button
                   type="button"
-                  onClick={() => goToStep((step - 1) as FormStep)}
+                  onClick={() => goToStep(1)}
                   className="min-h-[52px] px-5 py-3 rounded-2xl text-base font-semibold transition-colors btn-secondary inline-flex items-center justify-center gap-2"
                 >
                   <ArrowLeft className="w-4 h-4" />
@@ -1682,14 +1430,25 @@ export function AttendanceForm({ professional, onBack }: AttendanceFormProps) {
               </div>
             )}
 
-            {step === 4 && (
-              <button
-                type="submit"
-                disabled={submitting}
-                className="w-full min-h-[54px] px-6 py-3 rounded-2xl disabled:opacity-60 text-base font-semibold transition-colors shadow-sm btn-primary"
-              >
-                {submitting ? 'Confirmando...' : 'Confirmar e finalizar'}
-              </button>
+            {step === 3 && (
+              <div className="grid grid-cols-2 gap-3 pt-1">
+                <button
+                  type="button"
+                  disabled={submitting}
+                  onClick={() => goToStep(2)}
+                  className="min-h-[54px] px-5 py-3 rounded-2xl text-base font-semibold transition-colors btn-secondary inline-flex items-center justify-center gap-2 disabled:opacity-60"
+                >
+                  <ArrowLeft className="w-4 h-4" />
+                  <span>Voltar</span>
+                </button>
+                <button
+                  type="submit"
+                  disabled={submitting}
+                  className="min-h-[54px] px-5 py-3 rounded-2xl disabled:opacity-60 text-base font-semibold transition-colors shadow-sm btn-primary"
+                >
+                  {submitting ? 'Finalizando...' : 'Finalizar atendimento'}
+                </button>
+              </div>
             )}
           </form>
         </div>

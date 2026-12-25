@@ -287,7 +287,7 @@ export function DudaPanel({ user, onLogout }: DudaPanelProps) {
         </div>
 
         <p className="text-center text-xs text-text-secondary px-2">
-          Acesso restrito para consulta. Caso identifique alguma divergência nos valores, fale diretamente com a Laís.
+          Acesso restrito para consulta.
         </p>
       </main>
 
