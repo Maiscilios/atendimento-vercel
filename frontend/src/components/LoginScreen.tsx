@@ -12,10 +12,18 @@ import type { SetupStatus } from '../../../shared/panelTypes';
 interface LoginScreenProps {
   onBack: () => void;
   onLoginSuccess: (user: AuthUser) => void;
+  exclusiveProfessional?: 'duda';
 }
 
-export function LoginScreen({ onBack, onLoginSuccess }: LoginScreenProps) {
-  const [username, setUsername] = useState<'lais' | 'duda'>('lais');
+export function LoginScreen({
+  onBack,
+  onLoginSuccess,
+  exclusiveProfessional,
+}: LoginScreenProps) {
+  const [username, setUsername] = useState<'lais' | 'duda'>(
+    exclusiveProfessional ?? 'lais',
+  );
+  const isDudaExclusive = exclusiveProfessional === 'duda';
   const [mode, setMode] = useState<'login' | 'forgot'>('login');
   const [setupStatus, setSetupStatus] = useState<SetupStatus | null>(null);
   const [statusLoading, setStatusLoading] = useState(true);
@@ -162,14 +170,18 @@ export function LoginScreen({ onBack, onLoginSuccess }: LoginScreenProps) {
     <div className="min-h-screen bg-background flex flex-col">
       <header className="border-b border-border bg-surface">
         <div className="max-w-3xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
-          <button
-            type="button"
-            onClick={mode === 'forgot' ? handleBackToLogin : onBack}
-            className="min-h-[40px] px-2.5 -ml-2 inline-flex items-center gap-1.5 text-sm font-medium rounded-xl transition-colors btn-ghost"
-          >
-            <ArrowLeft className="w-4 h-4" />
-            <span>Voltar</span>
-          </button>
+          {isDudaExclusive && mode !== 'forgot' ? (
+            <div className="w-16" aria-hidden="true" />
+          ) : (
+            <button
+              type="button"
+              onClick={mode === 'forgot' ? handleBackToLogin : onBack}
+              className="min-h-[40px] px-2.5 -ml-2 inline-flex items-center gap-1.5 text-sm font-medium rounded-xl transition-colors btn-ghost"
+            >
+              <ArrowLeft className="w-4 h-4" />
+              <span>Voltar</span>
+            </button>
+          )}
           <span className="font-display text-2xl font-bold text-brand-strong">MAIS CÍLIOS</span>
           <div className="w-16" aria-hidden="true" />
         </div>
@@ -189,7 +201,11 @@ export function LoginScreen({ onBack, onLoginSuccess }: LoginScreenProps) {
             </div>
             <div>
               <h1 className="font-display text-2xl font-bold text-brand-strong">
-                {mode === 'forgot' ? 'Recuperar senha' : 'Acesso da Equipe'}
+                {mode === 'forgot'
+                  ? 'Recuperar senha'
+                  : isDudaExclusive
+                    ? 'Área da Duda'
+                    : 'Acesso da Equipe'}
               </h1>
               <p className="text-xs sm:text-sm text-text-secondary">
                 {statusLoading
@@ -197,42 +213,50 @@ export function LoginScreen({ onBack, onLoginSuccess }: LoginScreenProps) {
                   : mode === 'forgot'
                     ? `Redefina a senha de ${professionalLabel}`
                     : isConfigured
-                      ? 'Entre com sua senha individual'
+                      ? isDudaExclusive
+                        ? 'Acesso exclusivo para consulta de comissões e valores'
+                        : 'Entre com sua senha individual'
                       : `Primeiro acesso — Cadastre a senha de ${professionalLabel}`}
               </p>
             </div>
           </div>
 
           <form onSubmit={handleSubmit} className="mt-5 space-y-4">
-            <div>
-              <span className="block text-xs font-medium text-text-secondary mb-1.5">
-                Selecione a profissional
-              </span>
-              <div className="grid grid-cols-2 gap-2 p-1 bg-brand-soft rounded-xl">
-                <button
-                  type="button"
-                  onClick={() => handleSelectProfessional('lais')}
-                  className={`min-h-[44px] rounded-lg text-sm font-semibold transition-colors ${
-                    username === 'lais'
-                      ? 'tab-active'
-                      : 'tab-idle'
-                  }`} aria-pressed={username === 'lais'}
-                >
-                  Laís (Admin)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleSelectProfessional('duda')}
-                  className={`min-h-[44px] rounded-lg text-sm font-semibold transition-colors ${
-                    username === 'duda'
-                      ? 'tab-active'
-                      : 'tab-idle'
-                  }`} aria-pressed={username === 'duda'}
-                >
-                  Duda
-                </button>
+            {isDudaExclusive ? (
+              <div className="p-3 rounded-xl bg-brand-soft border border-border text-xs sm:text-sm text-text-secondary">
+                Login exclusivo da <strong className="text-brand-strong">Duda</strong> · Visualização somente de comissões e valores calculados pelo sistema.
               </div>
-            </div>
+            ) : (
+              <div>
+                <span className="block text-xs font-medium text-text-secondary mb-1.5">
+                  Selecione a profissional
+                </span>
+                <div className="grid grid-cols-2 gap-2 p-1 bg-brand-soft rounded-xl">
+                  <button
+                    type="button"
+                    onClick={() => handleSelectProfessional('lais')}
+                    className={`min-h-[44px] rounded-lg text-sm font-semibold transition-colors ${
+                      username === 'lais'
+                        ? 'tab-active'
+                        : 'tab-idle'
+                    }`} aria-pressed={username === 'lais'}
+                  >
+                    Laís (Admin)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleSelectProfessional('duda')}
+                    className={`min-h-[44px] rounded-lg text-sm font-semibold transition-colors ${
+                      username === 'duda'
+                        ? 'tab-active'
+                        : 'tab-idle'
+                    }`} aria-pressed={username === 'duda'}
+                  >
+                    Duda
+                  </button>
+                </div>
+              </div>
+            )}
 
             {statusLoading ? (
               <div className="py-6 text-center text-sm text-text-secondary">

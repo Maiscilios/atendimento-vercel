@@ -34,18 +34,24 @@ export function ClientDetailModal({
               {client.clientName}
             </h2>
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1 pt-1">
-              <a
-                href={buildWhatsAppLink(
-                  client.whatsapp,
-                  `Olá ${client.clientName}! Aqui é do estúdio MAIS CÍLIOS.`
-                )}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-1.5 text-sm font-semibold text-success hover:underline tabular-nums"
-              >
-                <MessageCircle className="w-4 h-4" />
-                <span>{client.whatsapp}</span>
-              </a>
+              {client.whatsapp ? (
+                <a
+                  href={buildWhatsAppLink(
+                    client.whatsapp,
+                    `Olá ${client.clientName}! Aqui é do estúdio MAIS CÍLIOS.`
+                  )}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1.5 text-sm font-semibold text-success hover:underline tabular-nums"
+                >
+                  <MessageCircle className="w-4 h-4" />
+                  <span>{client.whatsapp}</span>
+                </a>
+              ) : (
+                <span className="text-xs text-text-secondary">
+                  Sem WhatsApp informado
+                </span>
+              )}
               <span className="text-xs text-text-secondary tabular-nums">
                 Último atendimento:{' '}
                 <strong className="text-text-primary">{formatDateBR(client.lastVisitDate)}</strong>
@@ -163,18 +169,24 @@ export function ClientDetailModal({
         </div>
 
         <div className="p-4 sm:px-6 border-t border-border bg-background flex items-center justify-between gap-3">
-          <a
-            href={buildWhatsAppLink(
-              client.whatsapp,
-              `Olá ${client.clientName}! Aqui é do estúdio MAIS CÍLIOS.`
-            )}
-            target="_blank"
-            rel="noreferrer"
-            className="min-h-[42px] px-4 py-2 rounded-xl text-sm font-semibold inline-flex items-center gap-2 transition-colors btn-success-soft"
-          >
-            <MessageCircle className="w-4 h-4" />
-            <span>Conversar no WhatsApp</span>
-          </a>
+          {client.whatsapp ? (
+            <a
+              href={buildWhatsAppLink(
+                client.whatsapp,
+                `Olá ${client.clientName}! Aqui é do estúdio MAIS CÍLIOS.`
+              )}
+              target="_blank"
+              rel="noreferrer"
+              className="min-h-[42px] px-4 py-2 rounded-xl text-sm font-semibold inline-flex items-center gap-2 transition-colors btn-success-soft"
+            >
+              <MessageCircle className="w-4 h-4" />
+              <span>Conversar no WhatsApp</span>
+            </a>
+          ) : (
+            <span className="text-xs text-text-secondary">
+              Sem WhatsApp cadastrado
+            </span>
+          )}
 
           <button
             type="button"

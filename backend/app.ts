@@ -441,6 +441,135 @@ async function buildDailyCommissions(
   return { selectedDay, availableDays };
 }
 
+function resolveReturnPayload(
+  professional: Professional,
+  serviceDate: string,
+  body: {
+    returnOption?: unknown;
+    returnDays?: unknown;
+    returnBaseDate?: unknown;
+    returnDate?: unknown;
+    preferredTimes?: unknown;
+    extraReturnServiceIds?: unknown;
+  },
+):
+  | { error: string }
+  | {
+      returnOption: ReturnOption;
+      returnDays: number | null;
+      returnDate: string | null;
+      preferredTimes: string[];
+      extraReturnServices: ExtraReturnService[];
+      returnStatus: 'waiting' | 'not_applicable';
+    } {
+  const allowedReturnOptions =
+    professional === 'duda' ? DUDA_RETURN_OPTIONS : LAIS_RETURN_OPTIONS;
+  const returnOptionMeta = allowedReturnOptions.find(
+    (opt) => opt.value === (body.returnOption as ReturnOption),
+  );
+  if (!returnOptionMeta) {
+    return { error: 'Selecione uma opção válida para a próxima manutenção.' };
+  }
+
+  let returnDays: number | null = returnOptionMeta.days;
+  let returnDate: string | null = null;
+  if (returnOptionMeta.value === 'custom_days') {
+    const rawDays = body.returnDays;
+    const rawBaseDate = body.returnBaseDate;
+    const parsedDays =
+      typeof rawDays === 'number'
+        ? rawDays
+        : typeof rawDays === 'string' && /^\d+$/.test(rawDays.trim())
+          ? Number.parseInt(rawDays.trim(), 10)
+          : Number.NaN;
+    if (!Number.isInteger(parsedDays) || parsedDays < 1 || parsedDays > 3650) {
+      return {
+        error:
+          'Informe uma quantidade válida de dias (número inteiro maior que zero).',
+      };
+    }
+    const baseDate = isValidISODate(rawBaseDate) ? rawBaseDate : serviceDate;
+    returnDays = parsedDays;
+    returnDate = calculateReturnDateISO(baseDate, parsedDays);
+  } else if (returnOptionMeta.value === 'specific_date') {
+    if (!isValidISODate(body.returnDate)) {
+      return {
+        error: 'Selecione no calendário uma data válida para o retorno.',
+      };
+    }
+    if (body.returnDate < getBrazilTodayISO()) {
+      return { error: 'Selecione uma data futura para o próximo retorno.' };
+    }
+    returnDate = body.returnDate;
+  } else if (returnDays !== null) {
+    returnDate = calculateReturnDateISO(serviceDate, returnDays);
+  }
+
+  let preferredTimes: string[] = [];
+  if (returnDate !== null && Array.isArray(body.preferredTimes)) {
+    let pickedPeriod: string | null = null;
+    let hasAnyTime = false;
+    const uniqueHours: string[] = [];
+    for (const slot of body.preferredTimes) {
+      if (typeof slot !== 'string') continue;
+      const trimmed = slot.trim();
+      if (trimmed === RETURN_ANY_TIME_LABEL) {
+        hasAnyTime = true;
+        continue;
+      }
+      if (
+        !pickedPeriod &&
+        (RETURN_PERIOD_OPTIONS as readonly string[]).includes(trimmed)
+      ) {
+        pickedPeriod = trimmed;
+        continue;
+      }
+      if (isValidHHMMTime(trimmed) && !uniqueHours.includes(trimmed)) {
+        uniqueHours.push(trimmed);
+      }
+    }
+    if (pickedPeriod) {
+      preferredTimes = [pickedPeriod, ...uniqueHours.slice(0, 3)];
+    } else if (uniqueHours.length > 0) {
+      preferredTimes = [uniqueHours[0]];
+    } else if (hasAnyTime) {
+      preferredTimes = [RETURN_ANY_TIME_LABEL];
+    }
+  }
+
+  const extraReturnServices: ExtraReturnService[] = [];
+  if (
+    returnOptionMeta.value !== 'no_schedule' &&
+    Array.isArray(body.extraReturnServiceIds)
+  ) {
+    const seenExtraIds = new Set<string>();
+    for (const rawId of body.extraReturnServiceIds) {
+      if (typeof rawId !== 'string' || seenExtraIds.has(rawId)) continue;
+      const foundExtra = findStudioServiceById(rawId);
+      if (foundExtra) {
+        seenExtraIds.add(rawId);
+        extraReturnServices.push(foundExtra);
+      }
+    }
+  }
+
+  const returnStatus =
+    returnOptionMeta.value === 'no_schedule' ||
+    (returnOptionMeta.value === 'custom_days' &&
+      extraReturnServices.length === 0)
+      ? 'not_applicable'
+      : 'waiting';
+
+  return {
+    returnOption: returnOptionMeta.value,
+    returnDays,
+    returnDate,
+    preferredTimes,
+    extraReturnServices,
+    returnStatus,
+  };
+}
+
 export function createApiApp() {
   initializePushSubsystem();
   const app = express();
@@ -756,7 +885,14 @@ export function createApiApp() {
   // Public client submission route
   app.post(
     '/api/attendances',
-    asyncHandler(async (req: Request, res: Response) => {
+    asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
+      if (req.user && req.user.role !== 'admin') {
+        res.status(403).json({
+          error:
+            'Acesso restrito: sua conta permite apenas visualizar comissões e valores calculados.',
+        });
+        return;
+      }
       const body = req.body as {
         clientId?: unknown;
         professional?: unknown;
@@ -887,118 +1023,27 @@ export function createApiApp() {
         }
       }
 
-      const allowedReturnOptions =
-        professional === 'duda' ? DUDA_RETURN_OPTIONS : LAIS_RETURN_OPTIONS;
-      const returnOptionMeta = allowedReturnOptions.find(
-        (opt) => opt.value === (body.returnOption as ReturnOption),
-      );
-      if (!returnOptionMeta) {
-        res.status(400).json({
-          error: 'Selecione uma opção válida para a próxima manutenção.',
-        });
-        return;
-      }
-
       const serviceDate = isValidISODate(body.serviceDate)
         ? body.serviceDate
         : getBrazilTodayISO();
 
-      let returnDays: number | null = returnOptionMeta.days;
-      let returnDate: string | null = null;
-      if (returnOptionMeta.value === 'custom_days') {
-        const rawDays = (body as { returnDays?: unknown }).returnDays;
-        const rawBaseDate = (body as { returnBaseDate?: unknown }).returnBaseDate;
-        const parsedDays =
-          typeof rawDays === 'number'
-            ? rawDays
-            : typeof rawDays === 'string' && /^\d+$/.test(rawDays.trim())
-              ? Number.parseInt(rawDays.trim(), 10)
-              : Number.NaN;
-        if (
-          !Number.isInteger(parsedDays) ||
-          parsedDays < 1 ||
-          parsedDays > 3650
-        ) {
-          res.status(400).json({
-            error: 'Informe uma quantidade válida de dias (número inteiro maior que zero).',
-          });
-          return;
-        }
-        const baseDate = isValidISODate(rawBaseDate) ? rawBaseDate : serviceDate;
-        returnDays = parsedDays;
-        returnDate = calculateReturnDateISO(baseDate, parsedDays);
-      } else if (returnOptionMeta.value === 'specific_date') {
-        if (!isValidISODate(body.returnDate)) {
-          res.status(400).json({
-            error: 'Selecione no calendário uma data válida para o retorno.',
-          });
-          return;
-        }
-        if (body.returnDate < getBrazilTodayISO()) {
-          res.status(400).json({
-            error: 'Selecione uma data futura para o próximo retorno.',
-          });
-          return;
-        }
-        returnDate = body.returnDate;
-      } else if (returnDays !== null) {
-        returnDate = calculateReturnDateISO(serviceDate, returnDays);
+      const returnResolved = resolveReturnPayload(
+        professional,
+        serviceDate,
+        body,
+      );
+      if ('error' in returnResolved) {
+        res.status(400).json({ error: returnResolved.error });
+        return;
       }
-
-      let preferredTimes: string[] = [];
-      if (returnDate !== null && Array.isArray(body.preferredTimes)) {
-        let pickedPeriod: string | null = null;
-        let hasAnyTime = false;
-        const uniqueHours: string[] = [];
-        for (const slot of body.preferredTimes) {
-          if (typeof slot !== 'string') continue;
-          const trimmed = slot.trim();
-          if (trimmed === RETURN_ANY_TIME_LABEL) {
-            hasAnyTime = true;
-            continue;
-          }
-          if (
-            !pickedPeriod &&
-            (RETURN_PERIOD_OPTIONS as readonly string[]).includes(trimmed)
-          ) {
-            pickedPeriod = trimmed;
-            continue;
-          }
-          if (isValidHHMMTime(trimmed) && !uniqueHours.includes(trimmed)) {
-            uniqueHours.push(trimmed);
-          }
-        }
-        if (pickedPeriod) {
-          preferredTimes = [pickedPeriod, ...uniqueHours.slice(0, 3)];
-        } else if (uniqueHours.length > 0) {
-          preferredTimes = [uniqueHours[0]];
-        } else if (hasAnyTime) {
-          preferredTimes = [RETURN_ANY_TIME_LABEL];
-        }
-      }
-
-      const extraReturnServices: ExtraReturnService[] = [];
-      if (
-        returnOptionMeta.value !== 'no_schedule' &&
-        Array.isArray(body.extraReturnServiceIds)
-      ) {
-        const seenExtraIds = new Set<string>();
-        for (const rawId of body.extraReturnServiceIds) {
-          if (typeof rawId !== 'string' || seenExtraIds.has(rawId)) continue;
-          const foundExtra = findStudioServiceById(rawId);
-          if (foundExtra) {
-            seenExtraIds.add(rawId);
-            extraReturnServices.push(foundExtra);
-          }
-        }
-      }
-
-      const returnStatus =
-        returnOptionMeta.value === 'no_schedule' ||
-        (returnOptionMeta.value === 'custom_days' &&
-          extraReturnServices.length === 0)
-          ? 'not_applicable'
-          : 'waiting';
+      const {
+        returnOption,
+        returnDays,
+        returnDate,
+        preferredTimes,
+        extraReturnServices,
+        returnStatus,
+      } = returnResolved;
 
       const commissionRate = professional === 'duda' ? 0.25 : 0;
       const commissionAmount =
@@ -1026,7 +1071,7 @@ export function createApiApp() {
         totalPaid,
         commissionRate,
         commissionAmount,
-        returnOption: returnOptionMeta.value,
+        returnOption,
         returnDays,
         returnDate,
         preferredTimes,
@@ -1300,11 +1345,11 @@ export function createApiApp() {
   );
 
   // ============================================================================
-  // DUDA PANEL ROUTES (Strictly scoped to professional = 'duda' in database)
+  // DUDA PANEL ROUTES (Restricted: Duda may ONLY read /api/duda/commissions)
   // ============================================================================
   app.get(
     '/api/duda/dashboard',
-    requireAuth,
+    requireAdmin,
     asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
       const selectedDate = isValidISODate(req.query.date)
         ? req.query.date
@@ -1344,7 +1389,7 @@ export function createApiApp() {
 
   app.get(
     '/api/duda/clients',
-    requireAuth,
+    requireAdmin,
     asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
       const search =
         typeof req.query.search === 'string' ? req.query.search : undefined;
@@ -1371,7 +1416,7 @@ export function createApiApp() {
 
   app.get(
     '/api/duda/attendances',
-    requireAuth,
+    requireAdmin,
     asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
       const startDate = isValidISODate(req.query.startDate)
         ? req.query.startDate
@@ -1425,14 +1470,22 @@ export function createApiApp() {
 
       // Strictly Duda's records; returns ONLY per-day figures (no accumulated balance)
       const dudaRecords = await queryAttendances({ professional: 'duda' });
-      const result = await buildDailyCommissions(dudaRecords, selectedDate);
+      const scopedRecords =
+        req.user!.role === 'admin'
+          ? dudaRecords
+          : dudaRecords.map((rec) => ({
+              ...rec,
+              whatsapp: '',
+              whatsappDigits: '',
+            }));
+      const result = await buildDailyCommissions(scopedRecords, selectedDate);
       res.json(result);
     }),
   );
 
   app.patch(
     '/api/duda/attendances/:id/return-status',
-    requireAuth,
+    requireAdmin,
     asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
       const id = req.params.id;
       const existing = await getAttendanceById(id);
@@ -1674,6 +1727,131 @@ export function createApiApp() {
     }),
   );
 
+  const handleDudaQuickEntry = asyncHandler(
+    async (req: AuthenticatedRequest, res: Response) => {
+      if (req.user?.role !== 'admin' && req.user?.username !== 'duda') {
+        res.status(403).json({
+          error: 'Acesso permitido somente para Duda ou administradora.',
+        });
+        return;
+      }
+
+      const body = req.body as {
+        clientName?: unknown;
+        whatsapp?: unknown;
+        totalPaid?: unknown;
+        serviceDate?: unknown;
+        returnOption?: unknown;
+        returnDays?: unknown;
+        returnBaseDate?: unknown;
+        returnDate?: unknown;
+        preferredTimes?: unknown;
+        extraReturnServiceIds?: unknown;
+        idempotencyKey?: unknown;
+      };
+
+      if (
+        typeof body.clientName !== 'string' ||
+        body.clientName.trim().length < 2
+      ) {
+        res.status(400).json({ error: 'Informe o nome da cliente.' });
+        return;
+      }
+      const clientName = body.clientName.trim().slice(0, 120);
+
+      let whatsappDigits = '';
+      let whatsapp = '';
+      if (typeof body.whatsapp === 'string' && body.whatsapp.trim().length > 0) {
+        const digits = normalizeWhatsAppDigits(body.whatsapp);
+        if (digits.length < 10 || digits.length > 11) {
+          res.status(400).json({
+            error:
+              'Se informar o WhatsApp, digite um número válido com DDD (10 ou 11 dígitos).',
+          });
+          return;
+        }
+        whatsappDigits = digits;
+        whatsapp = formatBrazilPhone(digits);
+      }
+
+      const totalPaidNum =
+        typeof body.totalPaid === 'number'
+          ? body.totalPaid
+          : Number(body.totalPaid);
+      if (
+        !Number.isFinite(totalPaidNum) ||
+        totalPaidNum <= 0 ||
+        totalPaidNum > 100000
+      ) {
+        res
+          .status(400)
+          .json({ error: 'Informe o valor total do atendimento em reais.' });
+        return;
+      }
+      const totalPaid = roundMoney(totalPaidNum);
+
+      const serviceDate = isValidISODate(body.serviceDate)
+        ? body.serviceDate
+        : getBrazilTodayISO();
+
+      const returnResolved = resolveReturnPayload('duda', serviceDate, body);
+      if ('error' in returnResolved) {
+        res.status(400).json({ error: returnResolved.error });
+        return;
+      }
+
+      const commissionRate = 0.25;
+      const commissionAmount = roundMoney(totalPaid * commissionRate);
+      const idempotencyKey =
+        typeof body.idempotencyKey === 'string' &&
+        body.idempotencyKey.trim().length > 0
+          ? body.idempotencyKey.trim().slice(0, 128)
+          : null;
+
+      const record = await insertAttendance({
+        clientId: null,
+        professional: 'duda',
+        clientName,
+        whatsapp,
+        whatsappDigits,
+        serviceDate,
+        services: [
+          {
+            id: 'duda_lancamento_rapido',
+            name: 'Lançamento rápido',
+            price: totalPaid,
+          },
+        ],
+        additionals: [],
+        extraReturnServices: returnResolved.extraReturnServices,
+        totalPaid,
+        commissionRate,
+        commissionAmount,
+        returnOption: returnResolved.returnOption,
+        returnDays: returnResolved.returnDays,
+        returnDate: returnResolved.returnDate,
+        preferredTimes: returnResolved.preferredTimes,
+        returnStatus: returnResolved.returnStatus,
+        idempotencyKey,
+        source: 'attendance_form',
+      });
+
+      const responseRecord =
+        req.user?.role === 'admin'
+          ? record
+          : {
+              ...record,
+              whatsapp: '',
+              whatsappDigits: '',
+            };
+
+      res.status(201).json({ attendance: responseRecord });
+    },
+  );
+
+  app.post('/api/admin/duda/quick-entry', requireAdmin, handleDudaQuickEntry);
+  app.post('/api/duda/quick-entry', requireAuth, handleDudaQuickEntry);
+
   app.post(
     '/api/admin/reset-duda-password',
     requireAdmin,
@@ -1728,7 +1906,7 @@ export function createApiApp() {
   // Agendas de Laís e Duda.
   app.get(
     '/api/duda/agenda',
-    requireAuth,
+    requireAdmin,
     asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
       const startDate = isValidISODate(req.query.startDate)
         ? req.query.startDate
@@ -1749,7 +1927,7 @@ export function createApiApp() {
 
   app.post(
     '/api/duda/agenda/appointments',
-    requireAuth,
+    requireAdmin,
     asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
       const body = req.body as {
         clientName?: unknown;
@@ -1849,7 +2027,7 @@ export function createApiApp() {
 
   app.post(
     '/api/duda/agenda/confirm-request/:attendanceId',
-    requireAuth,
+    requireAdmin,
     asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
       const attendanceId = req.params.attendanceId;
       const body = req.body as {
@@ -1929,7 +2107,7 @@ export function createApiApp() {
 
   app.patch(
     '/api/duda/agenda/appointments/:id',
-    requireAuth,
+    requireAdmin,
     asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
       const existing = await getAgendaAppointmentById(req.params.id);
       if (!existing || existing.professional !== 'duda') {
@@ -2056,7 +2234,7 @@ export function createApiApp() {
 
   app.patch(
     '/api/duda/agenda/appointments/:id/cancel',
-    requireAuth,
+    requireAdmin,
     asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
       const existing = await getAgendaAppointmentById(req.params.id);
       if (!existing || existing.professional !== 'duda') {
@@ -2073,7 +2251,7 @@ export function createApiApp() {
 
   app.delete(
     '/api/duda/agenda/appointments/:id',
-    requireAuth,
+    requireAdmin,
     asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
       const existing = await getAgendaAppointmentById(req.params.id);
       if (!existing || existing.professional !== 'duda') {
@@ -2087,7 +2265,7 @@ export function createApiApp() {
 
   app.get(
     '/api/duda/return-requests',
-    requireAuth,
+    requireAdmin,
     asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
       const statusParam = req.query.status;
       const status: ReturnRequestStatus | undefined =
@@ -2109,7 +2287,7 @@ export function createApiApp() {
 
   app.post(
     '/api/duda/return-requests/:id/approve',
-    requireAuth,
+    requireAdmin,
     asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
       const body = req.body as {
         appointmentDate?: unknown;
@@ -2184,7 +2362,7 @@ export function createApiApp() {
 
   app.get(
     '/api/duda/notifications',
-    requireAuth,
+    requireAdmin,
     asyncHandler(async (_req: AuthenticatedRequest, res: Response) => {
       const notifications = await listStudioNotifications('duda');
       res.json({ notifications });
@@ -2193,7 +2371,7 @@ export function createApiApp() {
 
   app.post(
     '/api/duda/notifications/read',
-    requireAuth,
+    requireAdmin,
     asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
       const body = req.body as { id?: unknown } | undefined;
       const notificationId =
@@ -2626,22 +2804,14 @@ export function createApiApp() {
           .json({ error: 'Solicitação de retorno não encontrada.' });
         return;
       }
-      if (targetReq.isJoint && targetReq.professional !== 'lais') {
-        res.status(403).json({
-          error:
-            'No agendamento conjunto, a parte da Duda precisa ser aprovada pela Duda no painel dela.',
-        });
-        return;
-      }
-
       const notes =
         typeof body.notes === 'string' ? body.notes.trim().slice(0, 500) : '';
 
       try {
         const result = await approveReturnRequest({
           returnRequestId: req.params.id,
-          expectedProfessional: targetReq.isJoint ? 'lais' : undefined,
-          actorProfessional: req.user!.professional,
+          expectedProfessional: targetReq.professional,
+          actorProfessional: targetReq.professional,
           appointmentDate: body.appointmentDate,
           appointmentTime: body.appointmentTime,
           procedureName: body.procedureName.trim().slice(0, 200),
@@ -2758,7 +2928,7 @@ export function createApiApp() {
 
   app.get(
     '/api/notifications/stream',
-    requireAuth,
+    requireAdmin,
     (req: AuthenticatedRequest, res: Response) => {
       const professional = req.user!.professional;
       res.status(200);
@@ -2795,7 +2965,7 @@ export function createApiApp() {
 
   app.get(
     '/api/push/vapid-public-key',
-    requireAuth,
+    requireAdmin,
     asyncHandler(async (_req: AuthenticatedRequest, res: Response) => {
       const publicKey = await getPublicVapidKey();
       res.json({ publicKey });
@@ -2804,7 +2974,7 @@ export function createApiApp() {
 
   app.get(
     '/api/push/status',
-    requireAuth,
+    requireAdmin,
     asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
       const [publicKey, subscriptions] = await Promise.all([
         getPublicVapidKey(),
@@ -2821,7 +2991,7 @@ export function createApiApp() {
 
   app.post(
     '/api/push/subscribe',
-    requireAuth,
+    requireAdmin,
     asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
       const body = req.body as {
         endpoint?: unknown;
@@ -2865,7 +3035,7 @@ export function createApiApp() {
 
   app.post(
     '/api/push/unsubscribe',
-    requireAuth,
+    requireAdmin,
     asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
       const body = req.body as { endpoint?: unknown } | undefined;
       const endpoint =
@@ -2882,7 +3052,7 @@ export function createApiApp() {
 
   app.post(
     '/api/push/test',
-    requireAuth,
+    requireAdmin,
     asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
       const user = req.user!;
       const [notification, subscriptions] = await Promise.all([

@@ -5,10 +5,13 @@ import {
   Calendar,
   CalendarClock,
   CalendarPlus,
+  Check,
   CheckCircle2,
   Clock,
+  Copy,
   DollarSign,
   History,
+  Link2,
   MessageCircle,
   RefreshCw,
   RotateCcw,
@@ -16,6 +19,7 @@ import {
   Trash2,
   Users,
   X,
+  Zap,
 } from 'lucide-react';
 import {
   DUDA_SERVICES,
@@ -54,6 +58,7 @@ import { AgendaBookingModal, type AgendaBookingModalState } from './AgendaBookin
 import { AgendaCalendarTab, type AgendaInitialBookingRequest } from './AgendaCalendarTab';
 import { ClientDetailModal } from './ClientDetailModal';
 import { ClientsTabView } from './ClientsTabView';
+import { DudaQuickEntryModal } from './DudaQuickEntryModal';
 import { computeRangeForPreset, PeriodFilterBar, type PeriodRange } from './PeriodFilterBar';
 
 export type DudaHubSection =
@@ -104,6 +109,24 @@ export function DudaAdminHubTab({
   // Password reset (isolated inside Duda tab)
   const [confirmResetDuda, setConfirmResetDuda] = useState(false);
   const [resetFeedback, setResetFeedback] = useState('');
+  const [copiedDudaLink, setCopiedDudaLink] = useState(false);
+  const [quickEntryOpen, setQuickEntryOpen] = useState(false);
+  const [quickEntryFeedback, setQuickEntryFeedback] = useState('');
+
+  const dudaExclusiveLoginUrl =
+    typeof window !== 'undefined'
+      ? `${window.location.origin}/duda`
+      : '/duda';
+
+  async function handleCopyDudaLink() {
+    try {
+      await navigator.clipboard.writeText(dudaExclusiveLoginUrl);
+      setCopiedDudaLink(true);
+      window.setTimeout(() => setCopiedDudaLink(false), 2500);
+    } catch {
+      setError('Não foi possível copiar o link automaticamente. Selecione e copie o endereço exibido.');
+    }
+  }
 
   // 1. Agenda
   const [agendaFocusDate, setAgendaFocusDate] = useState<string | undefined>(undefined);
@@ -491,6 +514,36 @@ export function DudaAdminHubTab({
           </div>
         </div>
 
+        {/* Link exclusivo de login restrito da Duda */}
+        <div className="p-3 sm:px-4 rounded-xl bg-brand-soft/70 border border-border flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <div className="min-w-0 space-y-0.5">
+            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-brand-strong">
+              <Link2 className="w-3.5 h-3.5 shrink-0" />
+              <span>Link exclusivo de login da Duda (somente comissões)</span>
+            </span>
+            <p className="text-xs text-text-primary font-mono truncate select-all">
+              {dudaExclusiveLoginUrl}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => void handleCopyDudaLink()}
+            className="min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 shrink-0 btn-secondary"
+          >
+            {copiedDudaLink ? (
+              <>
+                <Check className="w-3.5 h-3.5 text-success" />
+                <span>Link copiado</span>
+              </>
+            ) : (
+              <>
+                <Copy className="w-3.5 h-3.5" />
+                <span>Copiar link</span>
+              </>
+            )}
+          </button>
+        </div>
+
         {/* Sub-navegação interna da Duda */}
         <div className="flex flex-wrap gap-1.5 pt-2 border-t border-border">
           {DUDA_SUBTABS.map((tab) => {
@@ -522,6 +575,20 @@ export function DudaAdminHubTab({
       {resetFeedback && (
         <div className="p-3.5 rounded-xl bg-success-soft border border-success-border text-sm text-success">
           {resetFeedback}
+        </div>
+      )}
+
+      {quickEntryFeedback && (
+        <div className="p-3.5 rounded-xl bg-success-soft border border-success-border text-sm text-success flex items-center justify-between gap-3">
+          <span>{quickEntryFeedback}</span>
+          <button
+            type="button"
+            onClick={() => setQuickEntryFeedback('')}
+            aria-label="Fechar aviso"
+            className="text-success hover:opacity-75 shrink-0"
+          >
+            <X className="w-4 h-4" />
+          </button>
         </div>
       )}
 
@@ -639,7 +706,7 @@ export function DudaAdminHubTab({
                       ? 'Aguardando Laís'
                       : 'Aguardando confirmação';
 
-                  const requiresDudaPanelApproval = item.isJoint;
+                  const requiresDudaPanelApproval = false;
 
                   return (
                     <div
@@ -755,15 +822,21 @@ export function DudaAdminHubTab({
                       </div>
 
                       <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-                        <a
-                          href={buildWhatsAppLink(item.whatsapp, message)}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="min-h-[42px] px-4 py-2 rounded-xl text-sm font-semibold inline-flex items-center gap-1.5 transition-colors tabular-nums btn-success-soft"
-                        >
-                          <MessageCircle className="w-4 h-4" />
-                          <span>{item.whatsapp}</span>
-                        </a>
+                        {item.whatsapp ? (
+                          <a
+                            href={buildWhatsAppLink(item.whatsapp, message)}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="min-h-[42px] px-4 py-2 rounded-xl text-sm font-semibold inline-flex items-center gap-1.5 transition-colors tabular-nums btn-success-soft"
+                          >
+                            <MessageCircle className="w-4 h-4" />
+                            <span>{item.whatsapp}</span>
+                          </a>
+                        ) : (
+                          <span className="min-h-[42px] px-3 py-2 rounded-xl bg-background border border-border text-xs text-text-secondary inline-flex items-center">
+                            Sem WhatsApp
+                          </span>
+                        )}
 
                         {isConfirmed ? (
                           <button
@@ -779,7 +852,7 @@ export function DudaAdminHubTab({
                           </button>
                         ) : requiresDudaPanelApproval ? (
                           <span className="min-h-[42px] px-4 py-2 rounded-xl bg-brand-soft border border-brand/35 text-xs font-semibold text-brand-strong inline-flex items-center">
-                            Aguardando aprovação no painel da Duda
+                            Pendente de confirmação
                           </span>
                         ) : (
                           <button
@@ -934,15 +1007,21 @@ export function DudaAdminHubTab({
                         )}
                       </p>
 
-                      <a
-                        href={buildWhatsAppLink(item.whatsapp)}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex items-center gap-1.5 text-sm font-medium text-success hover:underline tabular-nums"
-                      >
-                        <MessageCircle className="w-4 h-4" />
-                        <span>{item.whatsapp}</span>
-                      </a>
+                      {item.whatsapp ? (
+                        <a
+                          href={buildWhatsAppLink(item.whatsapp)}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1.5 text-sm font-medium text-success hover:underline tabular-nums"
+                        >
+                          <MessageCircle className="w-4 h-4" />
+                          <span>{item.whatsapp}</span>
+                        </a>
+                      ) : (
+                        <span className="inline-flex items-center text-xs text-text-secondary">
+                          Sem WhatsApp informado
+                        </span>
+                      )}
                     </div>
 
                     <div className="flex flex-wrap items-center gap-4 shrink-0 pt-2 lg:pt-0 border-t lg:border-t-0 border-border">
@@ -1450,7 +1529,7 @@ export function DudaAdminHubTab({
                 Notificações individuais da Duda
               </h3>
               <p className="text-xs text-text-secondary">
-                Avisos enviados exclusivamente para o painel da Duda
+                Avisos registrados sobre a agenda e solicitações da Duda
               </p>
             </div>
             <div className="flex items-center gap-2">
@@ -1601,6 +1680,40 @@ export function DudaAdminHubTab({
           setBookingFeedback(message);
           void loadRequests();
           setAgendaRefreshSignal((n) => n + 1);
+        }}
+      />
+
+      {/* Botão pequeno de Lançamento Rápido no canto da área da Duda */}
+      <button
+        type="button"
+        onClick={() => {
+          setQuickEntryFeedback('');
+          setQuickEntryOpen(true);
+        }}
+        aria-label="Abrir lançamento rápido"
+        className="fixed bottom-5 right-5 z-30 min-h-[44px] px-3.5 py-2.5 rounded-2xl text-xs sm:text-sm font-semibold shadow-dialog inline-flex items-center gap-1.5 active:scale-95 transition-all btn-primary"
+      >
+        <Zap className="w-4 h-4 shrink-0" />
+        <span>Lançamento rápido</span>
+      </button>
+
+      <DudaQuickEntryModal
+        isOpen={quickEntryOpen}
+        onClose={() => setQuickEntryOpen(false)}
+        onSaved={(attendance) => {
+          setQuickEntryOpen(false);
+          setCommissionDate(attendance.serviceDate);
+          setQuickEntryFeedback(
+            `Lançamento salvo: ${attendance.clientName} · ${formatBRL(attendance.totalPaid)} (comissão 25%: ${formatBRL(attendance.commissionAmount)}) em ${formatDateBR(attendance.serviceDate)}.`,
+          );
+          void Promise.all([
+            loadFinance(),
+            loadAttendances(),
+            loadClients(),
+            loadRequests(),
+            loadReports(),
+            loadNotifications(),
+          ]);
         }}
       />
     </div>

@@ -285,18 +285,24 @@ export function ClientsTabView({
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2 shrink-0">
-                    <a
-                      href={buildWhatsAppLink(
-                        client.whatsapp,
-                        `Olá ${client.clientName}! Aqui é do estúdio MAIS CÍLIOS.`,
-                      )}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="min-h-[40px] px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 transition-colors tabular-nums btn-success-soft"
-                    >
-                      <MessageCircle className="w-4 h-4" />
-                      <span>{client.whatsapp}</span>
-                    </a>
+                    {client.whatsapp ? (
+                      <a
+                        href={buildWhatsAppLink(
+                          client.whatsapp,
+                          `Olá ${client.clientName}! Aqui é do estúdio MAIS CÍLIOS.`,
+                        )}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="min-h-[40px] px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 transition-colors tabular-nums btn-success-soft"
+                      >
+                        <MessageCircle className="w-4 h-4" />
+                        <span>{client.whatsapp}</span>
+                      </a>
+                    ) : (
+                      <span className="min-h-[40px] px-3 py-2 rounded-xl bg-background border border-border text-xs text-text-secondary inline-flex items-center">
+                        Sem WhatsApp
+                      </span>
+                    )}
 
                     <button
                       type="button"

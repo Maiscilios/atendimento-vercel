@@ -23,8 +23,16 @@ type ViewState =
   | { screen: 'form'; professional: Professional }
   | { screen: 'pre-booking' }
   | { screen: 'interested' }
-  | { screen: 'login' }
+  | { screen: 'login'; exclusiveProfessional?: 'duda' }
   | { screen: 'panel' };
+
+function isDudaLoginRoute(): boolean {
+  if (typeof window === 'undefined') return false;
+  const normalized = window.location.pathname.replace(/\/+$/, '').toLowerCase();
+  if (normalized === '/duda') return true;
+  const params = new URLSearchParams(window.location.search);
+  return params.get('acesso') === 'duda';
+}
 
 function parseDeepLinkFromSearch(): PanelDeepLink | null {
   if (typeof window === 'undefined') return null;
@@ -67,12 +75,29 @@ function parseDeepLinkFromSearch(): PanelDeepLink | null {
 }
 
 export default function App() {
-  const [view, setView] = useState<ViewState>({ screen: 'home' });
+  const [dudaRoute, setDudaRoute] = useState<boolean>(() => isDudaLoginRoute());
+  const [view, setView] = useState<ViewState>(() =>
+    isDudaLoginRoute()
+      ? { screen: 'login', exclusiveProfessional: 'duda' }
+      : { screen: 'home' },
+  );
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
   const [authChecked, setAuthChecked] = useState(false);
   const [pendingDeepLink, setPendingDeepLink] = useState<PanelDeepLink | null>(
     () => parseDeepLinkFromSearch(),
   );
+
+  useEffect(() => {
+    const handlePopState = () => {
+      const isDuda = isDudaLoginRoute();
+      setDudaRoute(isDuda);
+      if (isDuda) {
+        setView({ screen: 'login', exclusiveProfessional: 'duda' });
+      }
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -99,7 +124,14 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (!authChecked || !pendingDeepLink) return;
+    if (!authChecked) return;
+
+    if (dudaRoute && currentUser && currentUser.role !== 'admin') {
+      setView({ screen: 'panel' });
+      return;
+    }
+
+    if (!pendingDeepLink) return;
 
     if (!currentUser) {
       setView({ screen: 'login' });
@@ -114,7 +146,7 @@ export default function App() {
     if (canAccessTarget) {
       setView({ screen: 'panel' });
     }
-  }, [authChecked, currentUser, pendingDeepLink]);
+  }, [authChecked, currentUser, dudaRoute, pendingDeepLink]);
 
   useEffect(() => {
     if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) {
@@ -173,13 +205,30 @@ export default function App() {
   }
 
   async function handleLogout() {
+    const wasDuda = currentUser?.role !== 'admin';
     await logoutRequest();
     setCurrentUser(null);
     setPendingDeepLink(null);
+    if (wasDuda || dudaRoute) {
+      if (typeof window !== 'undefined' && window.location.pathname !== '/duda') {
+        window.history.replaceState({}, '', '/duda');
+      }
+      setDudaRoute(true);
+      setView({ screen: 'login', exclusiveProfessional: 'duda' });
+      return;
+    }
     setView({ screen: 'home' });
   }
 
-  if (!authChecked && view.screen === 'panel') {
+  function handleNavigateHome() {
+    if (typeof window !== 'undefined' && window.location.pathname !== '/') {
+      window.history.pushState({}, '', '/');
+    }
+    setDudaRoute(false);
+    setView({ screen: 'home' });
+  }
+
+  if (!authChecked && (view.screen === 'panel' || dudaRoute)) {
     return (
       <div className="min-h-screen bg-background flex items-center justify-center text-sm text-text-secondary">
         Carregando sistema MAIS CÍLIOS...
@@ -204,11 +253,52 @@ export default function App() {
     return <InterestedLeadForm onBack={() => setView({ screen: 'home' })} />;
   }
 
+  if (dudaRoute && currentUser && currentUser.role === 'admin' && view.screen !== 'panel') {
+    return (
+      <div className="min-h-screen bg-background flex items-center justify-center p-4 sm:p-6">
+        <div className="w-full max-w-md bg-surface border border-border rounded-3xl p-6 sm:p-8 shadow-card space-y-4 text-center">
+          <span className="font-display text-2xl font-bold text-brand-strong block">
+            MAIS CÍLIOS
+          </span>
+          <h1 className="text-lg font-bold text-text-primary">
+            Você está conectada como Laís (Admin)
+          </h1>
+          <p className="text-sm text-text-secondary leading-relaxed">
+            Este é o link exclusivo de login da Duda. Para entrar com o acesso restrito da Duda, saia da conta atual.
+          </p>
+          <div className="space-y-2.5 pt-2">
+            <button
+              type="button"
+              onClick={() => {
+                if (typeof window !== 'undefined') {
+                  window.history.replaceState({}, '', '/');
+                }
+                setDudaRoute(false);
+                setView({ screen: 'panel' });
+              }}
+              className="w-full min-h-[46px] px-4 py-2 rounded-xl text-sm font-semibold btn-primary"
+            >
+              Voltar para o painel da Laís
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleLogout()}
+              className="w-full min-h-[44px] px-4 py-2 rounded-xl text-sm font-semibold btn-secondary"
+            >
+              Sair e abrir login da Duda
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   if (view.screen === 'login') {
     return (
       <LoginScreen
-        onBack={() => setView({ screen: 'home' })}
+        onBack={handleNavigateHome}
         onLoginSuccess={handleLoginSuccess}
+        exclusiveProfessional={view.exclusiveProfessional}
       />
     );
   }
@@ -218,7 +308,7 @@ export default function App() {
       return (
         <LaisAdminPanel
           user={currentUser}
-          onGoHome={() => setView({ screen: 'home' })}
+          onGoHome={handleNavigateHome}
           onLogout={() => void handleLogout()}
           deepLink={pendingDeepLink}
           onDeepLinkConsumed={() => setPendingDeepLink(null)}
@@ -229,10 +319,7 @@ export default function App() {
     return (
       <DudaPanel
         user={currentUser}
-        onGoHome={() => setView({ screen: 'home' })}
         onLogout={() => void handleLogout()}
-        deepLink={pendingDeepLink}
-        onDeepLinkConsumed={() => setPendingDeepLink(null)}
       />
     );
   }
