@@ -19,7 +19,6 @@ import {
   Trash2,
   Users,
   X,
-  Zap,
 } from 'lucide-react';
 import {
   DUDA_SERVICES,
@@ -58,7 +57,6 @@ import { AgendaBookingModal, type AgendaBookingModalState } from './AgendaBookin
 import { AgendaCalendarTab, type AgendaInitialBookingRequest } from './AgendaCalendarTab';
 import { ClientDetailModal } from './ClientDetailModal';
 import { ClientsTabView } from './ClientsTabView';
-import { DudaQuickEntryModal } from './DudaQuickEntryModal';
 import { computeRangeForPreset, PeriodFilterBar, type PeriodRange } from './PeriodFilterBar';
 
 export type DudaHubSection =
@@ -110,8 +108,6 @@ export function DudaAdminHubTab({
   const [confirmResetDuda, setConfirmResetDuda] = useState(false);
   const [resetFeedback, setResetFeedback] = useState('');
   const [copiedDudaLink, setCopiedDudaLink] = useState(false);
-  const [quickEntryOpen, setQuickEntryOpen] = useState(false);
-  const [quickEntryFeedback, setQuickEntryFeedback] = useState('');
 
   const dudaExclusiveLoginUrl =
     typeof window !== 'undefined'
@@ -575,20 +571,6 @@ export function DudaAdminHubTab({
       {resetFeedback && (
         <div className="p-3.5 rounded-xl bg-success-soft border border-success-border text-sm text-success">
           {resetFeedback}
-        </div>
-      )}
-
-      {quickEntryFeedback && (
-        <div className="p-3.5 rounded-xl bg-success-soft border border-success-border text-sm text-success flex items-center justify-between gap-3">
-          <span>{quickEntryFeedback}</span>
-          <button
-            type="button"
-            onClick={() => setQuickEntryFeedback('')}
-            aria-label="Fechar aviso"
-            className="text-success hover:opacity-75 shrink-0"
-          >
-            <X className="w-4 h-4" />
-          </button>
         </div>
       )}
 
@@ -1680,40 +1662,6 @@ export function DudaAdminHubTab({
           setBookingFeedback(message);
           void loadRequests();
           setAgendaRefreshSignal((n) => n + 1);
-        }}
-      />
-
-      {/* Botão pequeno de Lançamento Rápido no canto da área da Duda */}
-      <button
-        type="button"
-        onClick={() => {
-          setQuickEntryFeedback('');
-          setQuickEntryOpen(true);
-        }}
-        aria-label="Abrir lançamento rápido"
-        className="fixed bottom-5 right-5 z-30 min-h-[44px] px-3.5 py-2.5 rounded-2xl text-xs sm:text-sm font-semibold shadow-dialog inline-flex items-center gap-1.5 active:scale-95 transition-all btn-primary"
-      >
-        <Zap className="w-4 h-4 shrink-0" />
-        <span>Lançamento rápido</span>
-      </button>
-
-      <DudaQuickEntryModal
-        isOpen={quickEntryOpen}
-        onClose={() => setQuickEntryOpen(false)}
-        onSaved={(attendance) => {
-          setQuickEntryOpen(false);
-          setCommissionDate(attendance.serviceDate);
-          setQuickEntryFeedback(
-            `Lançamento salvo: ${attendance.clientName} · ${formatBRL(attendance.totalPaid)} (comissão 25%: ${formatBRL(attendance.commissionAmount)}) em ${formatDateBR(attendance.serviceDate)}.`,
-          );
-          void Promise.all([
-            loadFinance(),
-            loadAttendances(),
-            loadClients(),
-            loadRequests(),
-            loadReports(),
-            loadNotifications(),
-          ]);
         }}
       />
     </div>

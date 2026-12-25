@@ -789,30 +789,3 @@ export async function deleteAdminInterestedLead(id: string): Promise<void> {
     }
   );
 }
-
-export interface DudaQuickEntryPayload {
-  clientName: string;
-  totalPaid: number;
-  whatsapp?: string;
-  serviceDate?: string;
-  returnOption: ReturnOption;
-  returnDays?: number | null;
-  returnBaseDate?: string;
-  returnDate?: string;
-  preferredTimes?: string[];
-  extraReturnServiceIds?: string[];
-  idempotencyKey?: string;
-}
-
-export async function submitDudaQuickEntry(
-  payload: DudaQuickEntryPayload,
-  scope: 'admin' | 'duda' = 'admin',
-): Promise<AttendanceRecord> {
-  const endpoint =
-    scope === 'duda' ? '/api/duda/quick-entry' : '/api/admin/duda/quick-entry';
-  const res = await apiFetch<{ attendance: AttendanceRecord }>(endpoint, {
-    method: 'POST',
-    body: JSON.stringify(payload),
-  });
-  return res.attendance;
-}

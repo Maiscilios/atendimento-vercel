@@ -9,8 +9,6 @@ import {
   KeyRound,
   LogOut,
   RefreshCw,
-  X,
-  Zap,
 } from 'lucide-react';
 import {
   addDaysToISO,
@@ -23,7 +21,6 @@ import {
 import type { DailyCommissionSummary } from '../../../shared/panelTypes';
 import { fetchDudaCommissions } from '../lib/api';
 import { ChangePasswordModal } from './ChangePasswordModal';
-import { DudaQuickEntryModal } from './DudaQuickEntryModal';
 
 interface DudaPanelProps {
   user: AuthUser;
@@ -32,8 +29,6 @@ interface DudaPanelProps {
 
 export function DudaPanel({ user, onLogout }: DudaPanelProps) {
   const [passwordModalOpen, setPasswordModalOpen] = useState(false);
-  const [quickEntryOpen, setQuickEntryOpen] = useState(false);
-  const [quickEntryFeedback, setQuickEntryFeedback] = useState('');
   const [commissionDate, setCommissionDate] = useState<string>(() => getLocalDateISO());
   const [selectedDay, setSelectedDay] = useState<DailyCommissionSummary | null>(null);
   const [availableDays, setAvailableDays] = useState<DailyCommissionSummary[]>([]);
@@ -65,7 +60,7 @@ export function DudaPanel({ user, onLogout }: DudaPanelProps) {
   const dayCount = selectedDay?.count ?? 0;
 
   return (
-    <div className="min-h-screen bg-background pb-24">
+    <div className="min-h-screen bg-background pb-12">
       <header className="sticky top-0 z-20 border-b border-border bg-surface/95 backdrop-blur-sm">
         <div className="max-w-5xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-2 sm:gap-4">
           <div className="flex items-center gap-2.5 min-w-0">
@@ -112,23 +107,9 @@ export function DudaPanel({ user, onLogout }: DudaPanelProps) {
           </div>
           <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-brand-soft border border-border text-xs font-medium text-brand-strong self-start sm:self-auto whitespace-nowrap">
             <Eye className="w-3.5 h-3.5" />
-            <span>Consulta e lançamento rápido</span>
+            <span>Somente consulta</span>
           </span>
         </div>
-
-        {quickEntryFeedback && (
-          <div className="p-3.5 rounded-xl bg-success-soft border border-success-border text-sm text-success flex items-center justify-between gap-3">
-            <span>{quickEntryFeedback}</span>
-            <button
-              type="button"
-              onClick={() => setQuickEntryFeedback('')}
-              aria-label="Fechar aviso"
-              className="text-success hover:opacity-75 shrink-0"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-        )}
 
         {error && (
           <div className="p-3.5 rounded-xl bg-error-soft border border-error-border text-sm text-error">
@@ -379,39 +360,9 @@ export function DudaPanel({ user, onLogout }: DudaPanelProps) {
         </div>
 
         <p className="text-center text-xs text-text-secondary px-2">
-          Acesso restrito para consulta de comissões e lançamento rápido. Caso identifique alguma divergência nos valores, fale diretamente com a Laís.
+          Acesso restrito para consulta. Caso identifique alguma divergência nos valores, fale diretamente com a Laís.
         </p>
       </main>
-
-      <button
-        type="button"
-        onClick={() => {
-          setQuickEntryFeedback('');
-          setQuickEntryOpen(true);
-        }}
-        aria-label="Abrir lançamento rápido"
-        className="fixed bottom-5 right-5 z-30 min-h-[44px] px-3.5 py-2.5 rounded-2xl text-xs sm:text-sm font-semibold shadow-dialog inline-flex items-center gap-1.5 active:scale-95 transition-all btn-primary"
-      >
-        <Zap className="w-4 h-4 shrink-0" />
-        <span>Lançamento rápido</span>
-      </button>
-
-      <DudaQuickEntryModal
-        isOpen={quickEntryOpen}
-        apiScope="duda"
-        onClose={() => setQuickEntryOpen(false)}
-        onSaved={(attendance) => {
-          setQuickEntryOpen(false);
-          setQuickEntryFeedback(
-            `Lançamento salvo: ${attendance.clientName} · ${formatBRL(attendance.totalPaid)} (comissão 25%: ${formatBRL(attendance.commissionAmount)}) em ${formatDateBR(attendance.serviceDate)}.`,
-          );
-          if (attendance.serviceDate === commissionDate) {
-            void loadCommissions();
-          } else {
-            setCommissionDate(attendance.serviceDate);
-          }
-        }}
-      />
 
       <ChangePasswordModal
         isOpen={passwordModalOpen}
