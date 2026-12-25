@@ -124,6 +124,7 @@ export const RETURN_PERIOD_OPTIONS = [
 export type ReturnPeriod = (typeof RETURN_PERIOD_OPTIONS)[number];
 
 export const RETURN_ANY_TIME_LABEL = 'Qualquer horário';
+export const RETURN_WHATSAPP_TIME_LABEL = 'Combinar pelo WhatsApp';
 
 export const RETURN_AVAILABLE_HOURS: string[] = [
   '08:00',
@@ -186,10 +187,16 @@ export function formatPreferredScheduleSummary(
   const hasAnyTime = preferredTimes.some(
     (item) => item.trim() === RETURN_ANY_TIME_LABEL,
   );
+  const hasWhatsappTime = preferredTimes.some(
+    (item) => item.trim() === RETURN_WHATSAPP_TIME_LABEL,
+  );
   const period = preferredTimes.find((item) =>
     (RETURN_PERIOD_OPTIONS as readonly string[]).includes(item),
   );
   const hours = preferredTimes.filter((item) => isValidHHMMTime(item));
+  if (hasWhatsappTime && hours.length === 0 && !period) {
+    return RETURN_WHATSAPP_TIME_LABEL;
+  }
   if (hasAnyTime && hours.length === 0 && !period) {
     return RETURN_ANY_TIME_LABEL;
   }

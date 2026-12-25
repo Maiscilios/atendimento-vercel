@@ -11,6 +11,7 @@ import {
   LAIS_RETURN_OPTIONS,
   RETURN_ANY_TIME_LABEL,
   RETURN_PERIOD_OPTIONS,
+  RETURN_WHATSAPP_TIME_LABEL,
   SERVICE_CATEGORIES,
   addDaysToISO,
   calculateReturnDateISO,
@@ -509,10 +510,15 @@ function resolveReturnPayload(
   if (returnDate !== null && Array.isArray(body.preferredTimes)) {
     let pickedPeriod: string | null = null;
     let hasAnyTime = false;
+    let hasWhatsappTime = false;
     const uniqueHours: string[] = [];
     for (const slot of body.preferredTimes) {
       if (typeof slot !== 'string') continue;
       const trimmed = slot.trim();
+      if (trimmed === RETURN_WHATSAPP_TIME_LABEL) {
+        hasWhatsappTime = true;
+        continue;
+      }
       if (trimmed === RETURN_ANY_TIME_LABEL) {
         hasAnyTime = true;
         continue;
@@ -532,6 +538,8 @@ function resolveReturnPayload(
       preferredTimes = [pickedPeriod, ...uniqueHours.slice(0, 3)];
     } else if (uniqueHours.length > 0) {
       preferredTimes = [uniqueHours[0]];
+    } else if (hasWhatsappTime) {
+      preferredTimes = [RETURN_WHATSAPP_TIME_LABEL];
     } else if (hasAnyTime) {
       preferredTimes = [RETURN_ANY_TIME_LABEL];
     }

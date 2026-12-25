@@ -12,6 +12,7 @@ import {
   DUDA_RETURN_OPTIONS,
   LAIS_LASH_TYPE_SERVICE_IDS,
   LAIS_RETURN_OPTIONS,
+  RETURN_WHATSAPP_TIME_LABEL,
   addDaysToISO,
   calculateReturnDateISO,
   findStudioServiceById,
@@ -105,6 +106,9 @@ export function AttendanceForm({ professional, onBack }: AttendanceFormProps) {
     getLocalDateISO(),
   );
   const [specificReturnDate, setSpecificReturnDate] = useState('');
+  const [returnTimeMode, setReturnTimeMode] = useState<
+    'define_time' | 'whatsapp' | null
+  >(null);
   const [selectedPreferredHour, setSelectedPreferredHour] = useState('');
   const [showExtraProceduresPicker, setShowExtraProceduresPicker] =
     useState(false);
@@ -252,15 +256,20 @@ export function AttendanceForm({ professional, onBack }: AttendanceFormProps) {
   }, [returnOption, parsedCustomReturnDays, effectiveBaseDate]);
 
   const preferredTimesPayload = useMemo(() => {
-    if (
-      returnOption !== 'specific_date' ||
-      !specificReturnDate ||
-      !isValidHHMMTime(selectedPreferredHour)
-    ) {
+    if (returnOption !== 'specific_date' || !specificReturnDate) {
       return [];
     }
-    return [selectedPreferredHour.trim()];
-  }, [returnOption, specificReturnDate, selectedPreferredHour]);
+    if (returnTimeMode === 'whatsapp') {
+      return [RETURN_WHATSAPP_TIME_LABEL];
+    }
+    if (
+      returnTimeMode === 'define_time' &&
+      isValidHHMMTime(selectedPreferredHour)
+    ) {
+      return [selectedPreferredHour.trim()];
+    }
+    return [];
+  }, [returnOption, specificReturnDate, returnTimeMode, selectedPreferredHour]);
 
   const selectedExtraReturnServices = useMemo<ExtraReturnService[]>(
     () =>
@@ -339,6 +348,7 @@ export function AttendanceForm({ professional, onBack }: AttendanceFormProps) {
       setReturnOption('no_schedule');
       setCustomReturnDays('');
       setSpecificReturnDate('');
+      setReturnTimeMode(null);
       setSelectedPreferredHour('');
       setShowExtraProceduresPicker(false);
       setExtraReturnServiceIds([]);
@@ -354,6 +364,7 @@ export function AttendanceForm({ professional, onBack }: AttendanceFormProps) {
     if (digitsOnly.length > 0) {
       setReturnOption('custom_days');
       setSpecificReturnDate('');
+      setReturnTimeMode(null);
       setSelectedPreferredHour('');
     } else if (returnOption === 'custom_days') {
       setReturnOption(null);
@@ -368,6 +379,7 @@ export function AttendanceForm({ professional, onBack }: AttendanceFormProps) {
     }
     if (option === 'to_arrange' || option === 'no_schedule') {
       setSpecificReturnDate('');
+      setReturnTimeMode(null);
       setSelectedPreferredHour('');
     }
   }
@@ -375,6 +387,14 @@ export function AttendanceForm({ professional, onBack }: AttendanceFormProps) {
   function handleSelectSpecificDate(isoDate: string) {
     setErrorMessage('');
     setSpecificReturnDate(isoDate);
+  }
+
+  function handleSelectReturnTimeMode(mode: 'define_time' | 'whatsapp') {
+    setErrorMessage('');
+    setReturnTimeMode(mode);
+    if (mode === 'whatsapp') {
+      setSelectedPreferredHour('');
+    }
   }
 
   function handlePreferredHourChange(formattedValue: string) {
@@ -580,13 +600,23 @@ export function AttendanceForm({ professional, onBack }: AttendanceFormProps) {
     if (
       wantsToScheduleReturn === 'yes' &&
       returnOption === 'specific_date' &&
-      specificReturnDate &&
-      !isValidHHMMTime(selectedPreferredHour)
+      specificReturnDate
     ) {
-      setErrorMessage(
-        'Por favor, digite um horário válido no formato 24h (ex: 09:00, 14:30).',
-      );
-      return false;
+      if (!returnTimeMode) {
+        setErrorMessage(
+          'Por favor, selecione se deseja definir um horário ou combinar pelo WhatsApp.',
+        );
+        return false;
+      }
+      if (
+        returnTimeMode === 'define_time' &&
+        !isValidHHMMTime(selectedPreferredHour)
+      ) {
+        setErrorMessage(
+          'Por favor, digite um horário válido no formato 24h (ex: 09:00, 14:30).',
+        );
+        return false;
+      }
     }
     return true;
   }
@@ -1367,6 +1397,8 @@ export function AttendanceForm({ professional, onBack }: AttendanceFormProps) {
                 brazilToday={brazilToday}
                 specificReturnDate={specificReturnDate}
                 onSelectSpecificDate={handleSelectSpecificDate}
+                returnTimeMode={returnTimeMode}
+                onSelectReturnTimeMode={handleSelectReturnTimeMode}
                 selectedPreferredHour={selectedPreferredHour}
                 onChangePreferredHour={handlePreferredHourChange}
                 showExtraProceduresPicker={showExtraProceduresPicker}

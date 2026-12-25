@@ -182,6 +182,8 @@ export interface ReturnScheduleSectionProps {
   brazilToday: string;
   specificReturnDate: string;
   onSelectSpecificDate: (isoDate: string) => void;
+  returnTimeMode: 'define_time' | 'whatsapp' | null;
+  onSelectReturnTimeMode: (mode: 'define_time' | 'whatsapp') => void;
   selectedPreferredHour: string;
   onChangePreferredHour: (rawValue: string) => void;
   showExtraProceduresPicker: boolean;
@@ -210,6 +212,8 @@ export function ReturnScheduleSection({
   brazilToday,
   specificReturnDate,
   onSelectSpecificDate,
+  returnTimeMode,
+  onSelectReturnTimeMode,
   selectedPreferredHour,
   onChangePreferredHour,
   showExtraProceduresPicker,
@@ -453,43 +457,95 @@ export function ReturnScheduleSection({
           )}
 
           {returnOption === 'specific_date' && specificReturnDate && (
-            <div className="p-4 sm:p-5 rounded-2xl bg-surface border-2 border-brand/35 shadow-sm space-y-3.5">
+            <div className="p-4 sm:p-5 rounded-2xl bg-surface border-2 border-brand/35 shadow-sm space-y-4">
               <div className="space-y-1">
-                <label
-                  htmlFor={preferredTimeId}
-                  className="flex items-center gap-2 text-brand-strong text-sm sm:text-base font-semibold"
-                >
+                <span className="flex items-center gap-2 text-brand-strong text-sm sm:text-base font-semibold">
                   <Clock className="w-4 h-4 shrink-0" />
-                  <span>Qual horário você prefere?</span>
-                </label>
-                <p className="text-xs text-text-secondary leading-relaxed">
-                  Digite o horário desejado. A escolha é uma preferência, não uma confirmação automática.{' '}
-                  {hasJointReturnBooking
-                    ? 'A Laís e a Duda combinarão e confirmarão o horário definitivo com você pelo WhatsApp.'
-                    : `A ${professionalName} combinará e confirmará o horário definitivo com você pelo WhatsApp.`}
-                </p>
-              </div>
-
-              <div className="max-w-xs">
-                <div className="relative">
-                  <Clock className="w-4 h-4 text-brand absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  <input
-                    id={preferredTimeId}
-                    type="text"
-                    inputMode="numeric"
-                    maxLength={5}
-                    value={selectedPreferredHour}
-                    onChange={(e) =>
-                      onChangePreferredHour(formatTimeInputHHMM(e.target.value))
-                    }
-                    placeholder="Ex: 14:30"
-                    className="w-full min-h-[50px] pl-10 pr-4 py-2.5 border rounded-2xl font-semibold tabular-nums field-control text-base"
-                  />
-                </div>
-                <span className="mt-1.5 block text-xs text-text-secondary">
-                  Formato 24h (ex: 09:00, 14:30)
+                  <span>Como deseja definir o horário?</span>
                 </span>
               </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                {(
+                  [
+                    { id: 'define_time', label: 'Definir horário' },
+                    { id: 'whatsapp', label: 'Combinar pelo WhatsApp' },
+                  ] as const
+                ).map((opt) => {
+                  const active = returnTimeMode === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => onSelectReturnTimeMode(opt.id)}
+                      aria-pressed={active}
+                      className={`min-h-[52px] px-4 py-3 rounded-2xl border text-left text-base font-medium flex items-center gap-3 transition-colors ${
+                        active ? 'choice-selected' : 'choice-idle'
+                      }`}
+                    >
+                      <span
+                        className={`w-4 h-4 rounded-full border flex items-center justify-center shrink-0 ${
+                          active
+                            ? 'border-brand-strong bg-surface'
+                            : 'border-placeholder bg-surface'
+                        }`}
+                      >
+                        {active && (
+                          <span className="w-2 h-2 rounded-full bg-brand-strong" />
+                        )}
+                      </span>
+                      <span>{opt.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {returnTimeMode === 'define_time' && (
+                <div className="space-y-2.5 pt-1">
+                  <label
+                    htmlFor={preferredTimeId}
+                    className="block text-sm font-semibold text-text-primary"
+                  >
+                    Informe o horário do retorno
+                  </label>
+                  <div className="max-w-xs">
+                    <div className="relative">
+                      <Clock className="w-4 h-4 text-brand absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <input
+                        id={preferredTimeId}
+                        type="text"
+                        inputMode="numeric"
+                        maxLength={5}
+                        value={selectedPreferredHour}
+                        onChange={(e) =>
+                          onChangePreferredHour(
+                            formatTimeInputHHMM(e.target.value),
+                          )
+                        }
+                        placeholder="Ex: 14:30"
+                        className="w-full min-h-[50px] pl-10 pr-4 py-2.5 border rounded-2xl font-semibold tabular-nums field-control text-base"
+                      />
+                    </div>
+                    <span className="mt-1.5 block text-xs text-text-secondary">
+                      Formato 24h (ex: 09:00, 14:30)
+                    </span>
+                  </div>
+                </div>
+              )}
+
+              {returnTimeMode === 'whatsapp' && (
+                <div className="p-3.5 sm:p-4 rounded-2xl bg-brand-soft border border-brand/35 space-y-1">
+                  <p className="text-sm font-semibold text-brand-strong">
+                    Horário a combinar pelo WhatsApp
+                  </p>
+                  <p className="text-xs sm:text-sm text-text-primary leading-relaxed">
+                    A data {formatDateBR(specificReturnDate)} será salva sem horário definido.{' '}
+                    {hasJointReturnBooking
+                      ? 'A Laís e a Duda poderão preencher o horário depois, após combinar com a cliente pelo WhatsApp.'
+                      : `A ${professionalName} poderá preencher o horário depois, após combinar com a cliente pelo WhatsApp.`}
+                  </p>
+                </div>
+              )}
             </div>
           )}
 
