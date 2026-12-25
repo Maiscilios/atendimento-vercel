@@ -31,7 +31,6 @@ export function DudaPanel({ user, onLogout }: DudaPanelProps) {
   const [passwordModalOpen, setPasswordModalOpen] = useState(false);
   const [commissionDate, setCommissionDate] = useState<string>(() => getLocalDateISO());
   const [selectedDay, setSelectedDay] = useState<DailyCommissionSummary | null>(null);
-  const [availableDays, setAvailableDays] = useState<DailyCommissionSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -41,7 +40,6 @@ export function DudaPanel({ user, onLogout }: DudaPanelProps) {
     try {
       const data = await fetchDudaCommissions(commissionDate);
       setSelectedDay(data.selectedDay);
-      setAvailableDays(data.availableDays);
     } catch (err) {
       setError(
         err instanceof Error
@@ -284,77 +282,6 @@ export function DudaPanel({ user, onLogout }: DudaPanelProps) {
                   </div>
                 </div>
               ))}
-            </div>
-          )}
-        </div>
-
-        {/* Histórico por dia */}
-        <div className="bg-surface border border-border rounded-2xl overflow-hidden">
-          <div className="px-5 py-3.5 border-b border-border">
-            <h2 className="text-base font-semibold text-text-primary">
-              Consulta por dia
-            </h2>
-          </div>
-          {availableDays.length === 0 ? (
-            <div className="p-8 text-center text-sm text-text-secondary">
-              Ainda não há dias com valores registrados.
-            </div>
-          ) : (
-            <div className="divide-y divide-border">
-              {availableDays.map((day) => {
-                const selected = day.date === commissionDate;
-                const isPaid = day.payoutStatus === 'paid';
-                return (
-                  <button
-                    key={day.date}
-                    type="button"
-                    onClick={() => setCommissionDate(day.date)}
-                    className={`w-full text-left p-4 sm:px-5 flex flex-wrap items-center justify-between gap-3 transition-colors ${
-                      selected ? 'bg-brand-soft' : 'hover:bg-background'
-                    }`}
-                  >
-                    <div className="space-y-0.5">
-                      <span className="text-base font-semibold text-text-primary tabular-nums">
-                        {formatDateBR(day.date)}
-                      </span>
-                      <span className="block text-xs text-text-secondary tabular-nums">
-                        {day.count} {day.count === 1 ? 'atendimento' : 'atendimentos'}
-                      </span>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-6 tabular-nums">
-                      <div className="text-right">
-                        <span className="block text-xs text-text-secondary">
-                          Produzido
-                        </span>
-                        <span className="text-sm font-bold metric-value">
-                          {formatBRL(day.totalProduced)}
-                        </span>
-                      </div>
-                      <div className="text-right">
-                        <span className="block text-xs text-brand-strong">
-                          Comissão 25%
-                        </span>
-                        <span className="text-sm font-bold text-brand-strong">
-                          {formatBRL(day.commissionAmount)}
-                        </span>
-                      </div>
-                      <span
-                        className={`text-xs font-semibold inline-flex items-center gap-1 ${
-                          isPaid ? 'text-success' : 'text-warning'
-                        }`}
-                      >
-                        {isPaid ? (
-                          <CheckCircle2 className="w-3.5 h-3.5" />
-                        ) : (
-                          <Clock className="w-3.5 h-3.5" />
-                        )}
-                        <span>{isPaid ? 'Repassado' : 'Pendente'}</span>
-                      </span>
-                    </div>
-                  </button>
-                );
-              })}
             </div>
           )}
         </div>
