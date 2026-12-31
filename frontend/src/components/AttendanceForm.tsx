@@ -1401,7 +1401,7 @@ export function AttendanceForm({
                 {isDuda && (
                   <div className="rounded-2xl bg-brand-soft border border-brand/35 p-4 sm:p-5 space-y-3 shadow-sm">
                     <p className="text-base font-semibold text-brand-strong">
-                      Teve decoração?{' '}
+                      Decoração / Desenho{' '}
                       <span className="text-xs font-semibold text-red-600">
                         (obrigatório)
                       </span>
