@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   ArrowRight,
   Calculator,
@@ -195,132 +196,143 @@ export function HomeScreen({
         </div>
       </main>
 
-      {/* Janela da Calculadora de Retorno completa */}
-      {calculatorOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs"
-          onClick={() => setCalculatorOpen(false)}
-        >
+      {/* Janela da Calculadora de Retorno completa (via portal para centralizar na tela do celular sem sofrer deslocamento lateral) */}
+      {calculatorOpen &&
+        typeof document !== 'undefined' &&
+        createPortal(
           <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="home-return-calculator-title"
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md bg-surface border border-brand/30 rounded-3xl p-5 sm:p-6 shadow-dialog text-left space-y-4"
+            className="fixed inset-0 z-50 flex items-center justify-center p-3.5 sm:p-4 bg-black/45 backdrop-blur-xs overflow-x-hidden overscroll-contain"
+            onClick={() => setCalculatorOpen(false)}
+            onTouchStart={(e) => e.stopPropagation()}
+            onTouchMove={(e) => e.stopPropagation()}
+            onTouchEnd={(e) => e.stopPropagation()}
+            onTouchCancel={(e) => e.stopPropagation()}
+            onPointerDown={(e) => e.stopPropagation()}
+            onPointerMove={(e) => e.stopPropagation()}
+            onPointerUp={(e) => e.stopPropagation()}
+            onPointerCancel={(e) => e.stopPropagation()}
           >
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <h2
-                  id="home-return-calculator-title"
-                  className="font-display text-xl sm:text-2xl font-bold text-brand-strong flex items-center gap-2"
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="home-return-calculator-title"
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-md min-w-0 max-h-[calc(100dvh-1.75rem)] overflow-y-auto overflow-x-hidden overscroll-contain bg-surface border border-brand/30 rounded-2xl sm:rounded-3xl p-4 sm:p-6 shadow-dialog text-left space-y-3.5 sm:space-y-4 box-border"
+            >
+              <div className="flex items-start justify-between gap-2.5 min-w-0">
+                <div className="min-w-0">
+                  <h2
+                    id="home-return-calculator-title"
+                    className="font-display text-lg sm:text-2xl font-bold text-brand-strong flex items-center gap-2 leading-tight"
+                  >
+                    <Calculator className="w-4 h-4 sm:w-5 sm:h-5 text-brand shrink-0" />
+                    <span className="min-w-0 break-words">Calculadora de Retorno</span>
+                  </h2>
+                  <p className="mt-1 text-xs text-text-secondary leading-snug">
+                    Apenas para consulta rápida — não cria agendamento nem cadastra cliente.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setCalculatorOpen(false)}
+                  aria-label="Fechar calculadora"
+                  className="w-9 h-9 rounded-xl bg-brand-soft hover:bg-brand-selected text-brand-strong flex items-center justify-center shrink-0 transition-colors"
                 >
-                  <Calculator className="w-5 h-5 text-brand shrink-0" />
-                  <span>Calculadora de Retorno</span>
-                </h2>
-                <p className="mt-1 text-xs sm:text-sm text-text-secondary">
-                  Apenas para consulta rápida — não cria agendamento nem cadastra cliente.
-                </p>
+                  <X className="w-4 h-4" />
+                </button>
               </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 min-w-0">
+                <div className="min-w-0">
+                  <label
+                    htmlFor="home-calc-base-date"
+                    className="block text-xs sm:text-sm font-semibold text-text-primary mb-1"
+                  >
+                    Data inicial
+                  </label>
+                  <div className="relative min-w-0">
+                    <Calendar className="w-4 h-4 text-brand absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      id="home-calc-base-date"
+                      type="date"
+                      value={effectiveBaseDate}
+                      onChange={(e) => {
+                        if (e.target.value) {
+                          setBaseDate(e.target.value);
+                        }
+                      }}
+                      className="block w-full max-w-full min-w-0 box-border min-h-[46px] pl-9 pr-3 py-2 border rounded-xl sm:rounded-2xl font-semibold tabular-nums field-control text-base"
+                    />
+                  </div>
+                </div>
+
+                <div className="min-w-0">
+                  <label
+                    htmlFor="home-calc-days"
+                    className="block text-xs sm:text-sm font-semibold text-text-primary mb-1"
+                  >
+                    Quantidade de dias
+                  </label>
+                  <div className="flex items-center gap-2 min-w-0">
+                    <input
+                      id="home-calc-days"
+                      type="number"
+                      inputMode="numeric"
+                      min={1}
+                      max={3650}
+                      step={1}
+                      value={daysInput}
+                      onChange={(e) =>
+                        setDaysInput(e.target.value.replace(/\D/g, '').slice(0, 4))
+                      }
+                      placeholder="Ex: 20"
+                      className="block w-full max-w-full min-w-0 box-border min-h-[46px] px-3 py-2 border rounded-xl sm:rounded-2xl font-semibold tabular-nums field-control text-base"
+                    />
+                    <span className="text-xs sm:text-sm font-medium text-text-secondary shrink-0">
+                      {parsedDays === 1 ? 'dia' : 'dias'}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {daysInput.trim().length > 0 && parsedDays === null && (
+                <p className="text-xs font-medium text-error leading-snug">
+                  Digite um número inteiro de dias maior que zero (até 3650).
+                </p>
+              )}
+
+              {calculatedDate && (
+                <div className="p-3.5 sm:p-4 rounded-2xl bg-brand-soft border-2 border-brand/40 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5 min-w-0">
+                  <div className="flex items-center gap-2 text-brand-strong min-w-0">
+                    <Calendar className="w-4 h-4 shrink-0" />
+                    <span className="text-sm font-semibold">
+                      Data do retorno:
+                    </span>
+                  </div>
+                  <div className="sm:text-right min-w-0">
+                    <div className="text-xl sm:text-2xl font-bold tracking-tight text-brand-strong tabular-nums">
+                      {formatDateBR(calculatedDate)}
+                    </div>
+                    {wasAdjustedFromSunday && (
+                      <p className="text-xs font-medium text-brand-strong/80 mt-0.5 leading-snug">
+                        Antecipado para sábado (não cai em domingo)
+                      </p>
+                    )}
+                  </div>
+                </div>
+              )}
+
               <button
                 type="button"
                 onClick={() => setCalculatorOpen(false)}
-                aria-label="Fechar calculadora"
-                className="w-9 h-9 rounded-xl bg-brand-soft hover:bg-brand-selected text-brand-strong flex items-center justify-center shrink-0 transition-colors"
+                className="w-full min-h-[44px] px-4 py-2 rounded-xl sm:rounded-2xl text-sm font-semibold transition-colors btn-secondary"
               >
-                <X className="w-4 h-4" />
+                Voltar para a página inicial
               </button>
             </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-              <div>
-                <label
-                  htmlFor="home-calc-base-date"
-                  className="block text-sm font-semibold text-text-primary mb-1.5"
-                >
-                  Data inicial
-                </label>
-                <div className="relative">
-                  <Calendar className="w-4 h-4 text-brand absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  <input
-                    id="home-calc-base-date"
-                    type="date"
-                    value={effectiveBaseDate}
-                    onChange={(e) => {
-                      if (e.target.value) {
-                        setBaseDate(e.target.value);
-                      }
-                    }}
-                    className="w-full min-h-[48px] pl-10 pr-3 py-2 border rounded-2xl font-semibold tabular-nums field-control text-sm sm:text-base"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label
-                  htmlFor="home-calc-days"
-                  className="block text-sm font-semibold text-text-primary mb-1.5"
-                >
-                  Quantidade de dias
-                </label>
-                <div className="flex items-center gap-2">
-                  <input
-                    id="home-calc-days"
-                    type="number"
-                    inputMode="numeric"
-                    min={1}
-                    max={3650}
-                    step={1}
-                    value={daysInput}
-                    onChange={(e) =>
-                      setDaysInput(e.target.value.replace(/\D/g, '').slice(0, 4))
-                    }
-                    placeholder="Ex: 20"
-                    className="w-full min-h-[48px] px-3.5 py-2 border rounded-2xl font-semibold tabular-nums field-control text-sm sm:text-base"
-                  />
-                  <span className="text-sm font-medium text-text-secondary shrink-0">
-                    {parsedDays === 1 ? 'dia' : 'dias'}
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            {daysInput.trim().length > 0 && parsedDays === null && (
-              <p className="text-xs font-medium text-error">
-                Digite um número inteiro de dias maior que zero (até 3650).
-              </p>
-            )}
-
-            {calculatedDate && (
-              <div className="p-4 rounded-2xl bg-brand-soft border-2 border-brand/40 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5">
-                <div className="flex items-center gap-2 text-brand-strong">
-                  <Calendar className="w-4 h-4 shrink-0" />
-                  <span className="text-sm font-semibold">
-                    Data do retorno:
-                  </span>
-                </div>
-                <div className="sm:text-right">
-                  <div className="text-2xl font-bold tracking-tight text-brand-strong tabular-nums">
-                    {formatDateBR(calculatedDate)}
-                  </div>
-                  {wasAdjustedFromSunday && (
-                    <p className="text-xs font-medium text-brand-strong/80 mt-0.5">
-                      Antecipado para sábado (não cai em domingo)
-                    </p>
-                  )}
-                </div>
-              </div>
-            )}
-
-            <button
-              type="button"
-              onClick={() => setCalculatorOpen(false)}
-              className="w-full min-h-[44px] px-4 py-2 rounded-2xl text-sm font-semibold transition-colors btn-secondary"
-            >
-              Voltar para a página inicial
-            </button>
-          </div>
-        </div>
-      )}
+          </div>,
+          document.body,
+        )}
 
       {/* Menu discreto no canto inferior direito */}
       <div
