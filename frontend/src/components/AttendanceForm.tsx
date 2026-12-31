@@ -8,7 +8,7 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import {
-  DUDA_ADDITIONALS,
+  DUDA_NAIL_DECORATION_OPTIONS,
   DUDA_NAIL_REPLACEMENT_QUANTITIES,
   DUDA_RETURN_OPTIONS,
   LAIS_LASH_TYPE_SERVICE_IDS,
@@ -32,6 +32,7 @@ import {
   parseCurrencyInput,
   type ExtraReturnService,
   type LashAttendanceType,
+  type NailDecorationOption,
   type NailReplacementQuantity,
   type Professional,
   type ReturnOption,
@@ -98,13 +99,13 @@ export function AttendanceForm({ professional, onBack }: AttendanceFormProps) {
   const [serviceAttendanceTypes, setServiceAttendanceTypes] = useState<
     Record<string, LashAttendanceType>
   >({});
-  const [hasAdditionals, setHasAdditionals] = useState<'yes' | 'no' | null>(null);
-  const [selectedAdditionals, setSelectedAdditionals] = useState<string[]>([]);
   const [hasNailReplacement, setHasNailReplacement] = useState<
     'yes' | 'no' | null
   >(null);
   const [nailReplacementCount, setNailReplacementCount] =
     useState<NailReplacementQuantity | null>(null);
+  const [nailDecoration, setNailDecoration] =
+    useState<NailDecorationOption | null>(null);
   const [wantsToScheduleReturn, setWantsToScheduleReturn] = useState<
     'yes' | 'no' | null
   >(null);
@@ -332,23 +333,6 @@ export function AttendanceForm({ professional, onBack }: AttendanceFormProps) {
     }));
   }
 
-  function handleSelectHasAdditionals(answer: 'yes' | 'no') {
-    setErrorMessage('');
-    setHasAdditionals(answer);
-    if (answer === 'no') {
-      setSelectedAdditionals([]);
-    }
-  }
-
-  function toggleAdditional(label: string) {
-    setErrorMessage('');
-    setSelectedAdditionals((prev) =>
-      prev.includes(label)
-        ? prev.filter((item) => item !== label)
-        : [...prev, label],
-    );
-  }
-
   function handleSelectWantsReturn(answer: 'yes' | 'no') {
     setErrorMessage('');
     setWantsToScheduleReturn(answer);
@@ -474,8 +458,6 @@ export function AttendanceForm({ professional, onBack }: AttendanceFormProps) {
     setTotalPaidInput('');
     setSelectedServiceIds([]);
     setServiceAttendanceTypes({});
-    setHasAdditionals(null);
-    setSelectedAdditionals([]);
     setWantsToScheduleReturn(null);
     setReturnOption(null);
     setCustomReturnDays('');
@@ -559,13 +541,9 @@ export function AttendanceForm({ professional, onBack }: AttendanceFormProps) {
       setErrorMessage('Por favor, selecione quantas unhas foram repostas.');
       return false;
     }
-    if (isDuda && hasAdditionals === null) {
-      setErrorMessage('Por favor, informe se teve algum adicional.');
-      return false;
-    }
-    if (isDuda && hasAdditionals === 'yes' && selectedAdditionals.length === 0) {
+    if (isDuda && nailDecoration === null) {
       setErrorMessage(
-        'Por favor, selecione o adicional ou marque "Não".',
+        'Por favor, informe se foi feita alguma decoração na unha.',
       );
       return false;
     }
@@ -702,10 +680,15 @@ export function AttendanceForm({ professional, onBack }: AttendanceFormProps) {
         serviceAttendanceTypes: !isDuda ? serviceAttendanceTypes : undefined,
         additionals: isDuda
           ? [
-              ...selectedAdditionals,
               ...(hasNailReplacement === 'yes' && nailReplacementCount !== null
                 ? [formatNailReplacementLabel(nailReplacementCount)]
                 : []),
+              ...(() => {
+                const chosen = DUDA_NAIL_DECORATION_OPTIONS.find(
+                  (opt) => opt.id === nailDecoration,
+                );
+                return chosen?.storedLabel ? [chosen.storedLabel] : [];
+              })(),
             ]
           : [],
         extraReturnServiceIds:
@@ -1368,25 +1351,26 @@ export function AttendanceForm({ professional, onBack }: AttendanceFormProps) {
                 )}
 
                 {isDuda && (
-                  <div className="rounded-2xl bg-brand-soft border-2 border-brand/45 p-4 sm:p-5 space-y-3 shadow-sm">
+                  <div className="rounded-2xl bg-brand-soft border border-brand/35 p-4 sm:p-5 space-y-3 shadow-sm">
                     <p className="text-base font-semibold text-brand-strong">
-                      Teve algum adicional?
+                      Teve decoração?{' '}
+                      <span className="text-xs font-semibold text-red-600">
+                        (obrigatório)
+                      </span>
                     </p>
-                    <div className="grid grid-cols-2 gap-2.5">
-                      {(
-                        [
-                          { id: 'yes', label: 'Sim' },
-                          { id: 'no', label: 'Não' },
-                        ] as const
-                      ).map((opt) => {
-                        const active = hasAdditionals === opt.id;
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                      {DUDA_NAIL_DECORATION_OPTIONS.map((opt) => {
+                        const active = nailDecoration === opt.id;
                         return (
                           <button
                             key={opt.id}
                             type="button"
-                            onClick={() => handleSelectHasAdditionals(opt.id)}
+                            onClick={() => {
+                              setErrorMessage('');
+                              setNailDecoration(opt.id);
+                            }}
                             aria-pressed={active}
-                            className={`min-h-[48px] px-4 py-2.5 rounded-2xl border text-base font-medium flex items-center justify-center gap-2.5 transition-colors ${
+                            className={`min-h-[46px] px-3.5 py-2.5 rounded-2xl border text-left sm:justify-center text-sm sm:text-base font-medium flex items-center gap-2.5 transition-colors ${
                               active ? 'choice-selected' : 'choice-idle'
                             }`}
                           >
@@ -1406,38 +1390,6 @@ export function AttendanceForm({ professional, onBack }: AttendanceFormProps) {
                         );
                       })}
                     </div>
-
-                    {hasAdditionals === 'yes' && (
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
-                        {DUDA_ADDITIONALS.map((item) => {
-                          const checked = selectedAdditionals.includes(item);
-                          return (
-                            <button
-                              key={item}
-                              type="button"
-                              onClick={() => toggleAdditional(item)}
-                              aria-pressed={checked}
-                              className={`min-h-[50px] px-4 py-3 rounded-2xl border inline-flex items-center gap-3 text-left text-base transition-colors ${
-                                checked
-                                  ? 'choice-selected font-medium'
-                                  : 'choice-idle'
-                              }`}
-                            >
-                              <span
-                                className={`w-5 h-5 rounded-md border flex items-center justify-center shrink-0 transition-colors ${
-                                  checked
-                                    ? 'bg-brand-strong border-brand text-surface'
-                                    : 'bg-surface border-border'
-                                }`}
-                              >
-                                {checked && <Check className="w-3.5 h-3.5" />}
-                              </span>
-                              <span>{item}</span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    )}
                   </div>
                 )}
 

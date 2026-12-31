@@ -102,6 +102,28 @@ export function formatNailReplacementLabel(
 export const DUDA_NAIL_REPLACEMENT_LABELS: string[] =
   DUDA_NAIL_REPLACEMENT_QUANTITIES.map((qty) => formatNailReplacementLabel(qty));
 
+export const DUDA_NAIL_DECORATION_OPTIONS = [
+  { id: 'none', label: 'Não', storedLabel: null },
+  {
+    id: 'free',
+    label: 'Sim, grátis',
+    storedLabel: 'Decoração: sem cobrança',
+  },
+  {
+    id: 'paid',
+    label: 'Sim, paga',
+    storedLabel: 'Decoração: com cobrança adicional',
+  },
+] as const;
+
+export type NailDecorationOption =
+  (typeof DUDA_NAIL_DECORATION_OPTIONS)[number]['id'];
+
+export const DUDA_NAIL_DECORATION_LABELS: string[] =
+  DUDA_NAIL_DECORATION_OPTIONS.flatMap((opt) =>
+    opt.storedLabel ? [opt.storedLabel] : [],
+  );
+
 export type LashAttendanceType = 'Aplicação' | 'Manutenção';
 
 export const LAIS_LASH_TYPE_SERVICE_IDS: string[] = [
