@@ -119,6 +119,91 @@ export const DUDA_NAIL_DECORATION_OPTIONS = [
 export type NailDecorationOption =
   (typeof DUDA_NAIL_DECORATION_OPTIONS)[number]['id'];
 
+export const WORK_CATALOG_CATEGORIES = [
+  { id: 'volume_brasileiro', label: 'Volume Brasileiro' },
+  { id: 'volume_5d', label: 'Volume 5D' },
+  { id: 'fox_express', label: 'Fox Express' },
+  { id: '5d_express', label: '5D Express' },
+  { id: '6d_express', label: '6D Express' },
+] as const;
+
+export type WorkCatalogCategoryId =
+  (typeof WORK_CATALOG_CATEGORIES)[number]['id'];
+
+export function isWorkCatalogCategoryId(
+  value: unknown,
+): value is WorkCatalogCategoryId {
+  return (
+    typeof value === 'string' &&
+    WORK_CATALOG_CATEGORIES.some((cat) => cat.id === value)
+  );
+}
+
+export function getWorkCatalogCategoryLabel(
+  categoryId: WorkCatalogCategoryId,
+): string {
+  return (
+    WORK_CATALOG_CATEGORIES.find((cat) => cat.id === categoryId)?.label ??
+    categoryId
+  );
+}
+
+export const LASH_CATALOG_MODELS = [
+  { id: 'volume_brasileiro', label: 'Volume Brasileiro' },
+  { id: 'volume_brasileiro_express', label: 'Volume Brasileiro Express' },
+  { id: 'volume_5d', label: 'Volume 5D' },
+  { id: 'volume_5d_express', label: 'Volume 5D Express' },
+  { id: 'volume_6d_express', label: 'Volume 6D Express' },
+  { id: 'fox', label: 'Fox' },
+] as const;
+
+export type LashCatalogModelId = (typeof LASH_CATALOG_MODELS)[number]['id'];
+
+export function isLashCatalogModelId(
+  value: unknown,
+): value is LashCatalogModelId {
+  return (
+    typeof value === 'string' &&
+    LASH_CATALOG_MODELS.some((model) => model.id === value)
+  );
+}
+
+export function getLashCatalogModelLabel(modelId: LashCatalogModelId): string {
+  return (
+    LASH_CATALOG_MODELS.find((model) => model.id === modelId)?.label ?? modelId
+  );
+}
+
+export const PROCEDURE_TOPICS = [
+  {
+    id: 'aplicacao',
+    title: 'Como é feita a aplicação?',
+    shortDescription:
+      'Entenda como os fios são acoplados delicadamente aos cílios naturais.',
+  },
+  {
+    id: 'cuidados',
+    title: 'Cuidados em casa',
+    shortDescription:
+      'Como higienizar, qual shampoo usar, como lavar, secar e pentear.',
+  },
+  {
+    id: 'manutencao',
+    title: 'Como funciona a manutenção e por que ela é importante?',
+    shortDescription:
+      'Prazo ideal de retorno (15 a 20 dias) e quando fazer uma nova aplicação.',
+  },
+] as const;
+
+export type ProcedureTopicId = (typeof PROCEDURE_TOPICS)[number]['id'];
+
+export function isProcedureTopicId(value: unknown): value is ProcedureTopicId {
+  return (
+    typeof value === 'string' &&
+    PROCEDURE_TOPICS.some((topic) => topic.id === value)
+  );
+}
+
 export const DUDA_NAIL_DECORATION_LABELS: string[] =
   DUDA_NAIL_DECORATION_OPTIONS.flatMap((opt) =>
     opt.storedLabel ? [opt.storedLabel] : [],

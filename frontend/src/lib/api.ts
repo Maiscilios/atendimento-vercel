@@ -6,20 +6,30 @@ import type {
   Professional,
   ReturnOption,
   ServiceCategoryId,
+  WorkCatalogCategoryId,
+  LashCatalogModelId,
+  ProcedureTopicId,
 } from '../../../shared/catalog';
 import type {
   AgendaAppointment,
   DailyCommissionSummary,
   DailyMetricPoint,
   InterestedLead,
+  LashCatalogPhoto,
   PanelClientSummary,
   PayoutStatus,
+  ProcedureGuide,
+  ProcedureVideo,
   PushStatusResponse,
   PushSubscriptionInfo,
   ReturnRequest,
   ReturnRequestStatus,
   SetupStatus,
+  StudioCombo,
   StudioNotification,
+  StudioVideoMimeType,
+  WorkCatalogMimeType,
+  WorkCatalogPhoto,
 } from '../../../shared/panelTypes';
 
 const TOKEN_STORAGE_KEY = 'maiscilios_session_token';
@@ -789,3 +799,340 @@ export async function deleteAdminInterestedLead(id: string): Promise<void> {
     }
   );
 }
+
+export async function fetchWorkCatalogPhotos(
+  category?: WorkCatalogCategoryId | 'all',
+): Promise<{ photos: WorkCatalogPhoto[] }> {
+  const query = new URLSearchParams();
+  if (category && category !== 'all') {
+    query.set('category', category);
+  }
+  const qs = query.toString();
+  return apiFetch<{ photos: WorkCatalogPhoto[] }>(
+    `/api/catalog/photos${qs ? `?${qs}` : ''}`,
+  );
+}
+
+export async function uploadWorkCatalogPhoto(input: {
+  category: WorkCatalogCategoryId;
+  blob: Blob;
+  mimeType: WorkCatalogMimeType;
+  caption?: string;
+}): Promise<WorkCatalogPhoto> {
+  const query = new URLSearchParams({ category: input.category });
+  if (input.caption && input.caption.trim().length > 0) {
+    query.set('caption', input.caption.trim().slice(0, 140));
+  }
+  const data = await apiFetch<{ photo: WorkCatalogPhoto }>(
+    `/api/admin/catalog/photos?${query.toString()}`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': input.mimeType,
+      },
+      body: input.blob,
+    },
+  );
+  return data.photo;
+}
+
+export async function replaceWorkCatalogPhoto(input: {
+  id: string;
+  blob: Blob;
+  mimeType: WorkCatalogMimeType;
+  caption?: string;
+}): Promise<WorkCatalogPhoto> {
+  const query = new URLSearchParams();
+  if (typeof input.caption === 'string') {
+    query.set('caption', input.caption.trim().slice(0, 140));
+  }
+  const qs = query.toString();
+  const data = await apiFetch<{ photo: WorkCatalogPhoto }>(
+    `/api/admin/catalog/photos/${encodeURIComponent(input.id)}${qs ? `?${qs}` : ''}`,
+    {
+      method: 'PUT',
+      headers: {
+        'Content-Type': input.mimeType,
+      },
+      body: input.blob,
+    },
+  );
+  return data.photo;
+}
+
+export async function deleteWorkCatalogPhoto(id: string): Promise<void> {
+  await apiFetch<{ ok: boolean }>(
+    `/api/admin/catalog/photos/${encodeURIComponent(id)}`,
+    {
+      method: 'DELETE',
+    },
+  );
+}
+
+// ============================================================================
+// MAIS CÍLIOS — CATÁLOGO DE CÍLIOS (6 MODELOS)
+// ============================================================================
+
+export async function fetchLashCatalogPhotos(
+  model?: LashCatalogModelId | 'all',
+): Promise<{ photos: LashCatalogPhoto[] }> {
+  const query = new URLSearchParams();
+  if (model && model !== 'all') {
+    query.set('model', model);
+  }
+  const qs = query.toString();
+  return apiFetch<{ photos: LashCatalogPhoto[] }>(
+    `/api/mais-cilios/lash-photos${qs ? `?${qs}` : ''}`,
+  );
+}
+
+export async function uploadLashCatalogPhoto(input: {
+  model: LashCatalogModelId;
+  blob: Blob;
+  mimeType: WorkCatalogMimeType;
+  caption?: string;
+}): Promise<LashCatalogPhoto> {
+  const query = new URLSearchParams({ model: input.model });
+  if (input.caption && input.caption.trim().length > 0) {
+    query.set('caption', input.caption.trim().slice(0, 140));
+  }
+  const data = await apiFetch<{ photo: LashCatalogPhoto }>(
+    `/api/admin/mais-cilios/lash-photos?${query.toString()}`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': input.mimeType },
+      body: input.blob,
+    },
+  );
+  return data.photo;
+}
+
+export async function updateLashCatalogPhoto(
+  id: string,
+  input: { caption?: string; model?: LashCatalogModelId },
+): Promise<LashCatalogPhoto> {
+  const data = await apiFetch<{ photo: LashCatalogPhoto }>(
+    `/api/admin/mais-cilios/lash-photos/${encodeURIComponent(id)}`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify(input),
+    },
+  );
+  return data.photo;
+}
+
+export async function replaceLashCatalogPhoto(input: {
+  id: string;
+  blob: Blob;
+  mimeType: WorkCatalogMimeType;
+  caption?: string;
+}): Promise<LashCatalogPhoto> {
+  const query = new URLSearchParams();
+  if (typeof input.caption === 'string') {
+    query.set('caption', input.caption.trim().slice(0, 140));
+  }
+  const qs = query.toString();
+  const data = await apiFetch<{ photo: LashCatalogPhoto }>(
+    `/api/admin/mais-cilios/lash-photos/${encodeURIComponent(input.id)}/image${qs ? `?${qs}` : ''}`,
+    {
+      method: 'PUT',
+      headers: { 'Content-Type': input.mimeType },
+      body: input.blob,
+    },
+  );
+  return data.photo;
+}
+
+export async function deleteLashCatalogPhoto(id: string): Promise<void> {
+  await apiFetch<{ ok: boolean }>(
+    `/api/admin/mais-cilios/lash-photos/${encodeURIComponent(id)}`,
+    { method: 'DELETE' },
+  );
+}
+
+// ============================================================================
+// MAIS CÍLIOS — CONHEÇA O PROCEDIMENTO
+// ============================================================================
+
+export async function fetchProcedureGuides(): Promise<{
+  guides: ProcedureGuide[];
+}> {
+  return apiFetch<{ guides: ProcedureGuide[] }>('/api/mais-cilios/procedures');
+}
+
+export async function saveProcedureGuide(
+  topicId: ProcedureTopicId,
+  input: { title: string; bodyText: string },
+): Promise<ProcedureGuide> {
+  const data = await apiFetch<{ guide: ProcedureGuide }>(
+    `/api/admin/mais-cilios/procedures/${encodeURIComponent(topicId)}`,
+    {
+      method: 'PUT',
+      body: JSON.stringify(input),
+    },
+  );
+  return data.guide;
+}
+
+export async function uploadProcedureVideo(input: {
+  topicId: ProcedureTopicId;
+  file: File;
+  mimeType: StudioVideoMimeType;
+  title?: string;
+}): Promise<ProcedureVideo> {
+  const query = new URLSearchParams();
+  if (input.title && input.title.trim().length > 0) {
+    query.set('title', input.title.trim().slice(0, 140));
+  }
+  const qs = query.toString();
+  const data = await apiFetch<{ video: ProcedureVideo }>(
+    `/api/admin/mais-cilios/procedures/${encodeURIComponent(input.topicId)}/videos/upload${qs ? `?${qs}` : ''}`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': input.mimeType },
+      body: input.file,
+    },
+  );
+  return data.video;
+}
+
+export async function addProcedureVideoLink(input: {
+  topicId: ProcedureTopicId;
+  title?: string;
+  externalUrl: string;
+}): Promise<ProcedureVideo> {
+  const data = await apiFetch<{ video: ProcedureVideo }>(
+    `/api/admin/mais-cilios/procedures/${encodeURIComponent(input.topicId)}/videos/link`,
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        title: input.title ?? '',
+        externalUrl: input.externalUrl,
+      }),
+    },
+  );
+  return data.video;
+}
+
+export async function replaceProcedureVideo(input: {
+  id: string;
+  file: File;
+  mimeType: StudioVideoMimeType;
+  title?: string;
+}): Promise<ProcedureVideo> {
+  const query = new URLSearchParams();
+  if (typeof input.title === 'string') {
+    query.set('title', input.title.trim().slice(0, 140));
+  }
+  const qs = query.toString();
+  const data = await apiFetch<{ video: ProcedureVideo }>(
+    `/api/admin/mais-cilios/videos/${encodeURIComponent(input.id)}/file${qs ? `?${qs}` : ''}`,
+    {
+      method: 'PUT',
+      headers: { 'Content-Type': input.mimeType },
+      body: input.file,
+    },
+  );
+  return data.video;
+}
+
+export async function updateProcedureVideo(
+  id: string,
+  input: { title?: string; externalUrl?: string },
+): Promise<ProcedureVideo> {
+  const data = await apiFetch<{ video: ProcedureVideo }>(
+    `/api/admin/mais-cilios/videos/${encodeURIComponent(id)}`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify(input),
+    },
+  );
+  return data.video;
+}
+
+export async function deleteProcedureVideo(id: string): Promise<void> {
+  await apiFetch<{ ok: boolean }>(
+    `/api/admin/mais-cilios/videos/${encodeURIComponent(id)}`,
+    { method: 'DELETE' },
+  );
+}
+
+// ============================================================================
+// MAIS CÍLIOS — COMBOS
+// ============================================================================
+
+export async function fetchPublicCombos(): Promise<{ combos: StudioCombo[] }> {
+  return apiFetch<{ combos: StudioCombo[] }>('/api/mais-cilios/combos');
+}
+
+export async function fetchAdminCombos(): Promise<{ combos: StudioCombo[] }> {
+  return apiFetch<{ combos: StudioCombo[] }>('/api/admin/mais-cilios/combos');
+}
+
+export async function createStudioCombo(input: {
+  title: string;
+  description: string;
+  price: number;
+  active?: boolean;
+}): Promise<StudioCombo> {
+  const data = await apiFetch<{ combo: StudioCombo }>(
+    '/api/admin/mais-cilios/combos',
+    {
+      method: 'POST',
+      body: JSON.stringify(input),
+    },
+  );
+  return data.combo;
+}
+
+export async function updateStudioCombo(
+  id: string,
+  input: {
+    title?: string;
+    description?: string;
+    price?: number;
+    active?: boolean;
+  },
+): Promise<StudioCombo> {
+  const data = await apiFetch<{ combo: StudioCombo }>(
+    `/api/admin/mais-cilios/combos/${encodeURIComponent(id)}`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify(input),
+    },
+  );
+  return data.combo;
+}
+
+export async function uploadStudioComboImage(input: {
+  id: string;
+  blob: Blob;
+  mimeType: WorkCatalogMimeType;
+}): Promise<StudioCombo> {
+  const data = await apiFetch<{ combo: StudioCombo }>(
+    `/api/admin/mais-cilios/combos/${encodeURIComponent(input.id)}/image`,
+    {
+      method: 'PUT',
+      headers: { 'Content-Type': input.mimeType },
+      body: input.blob,
+    },
+  );
+  return data.combo;
+}
+
+export async function deleteStudioComboImage(id: string): Promise<StudioCombo> {
+  const data = await apiFetch<{ combo: StudioCombo }>(
+    `/api/admin/mais-cilios/combos/${encodeURIComponent(id)}/image`,
+    { method: 'DELETE' },
+  );
+  return data.combo;
+}
+
+export async function deleteStudioCombo(id: string): Promise<void> {
+  await apiFetch<{ ok: boolean }>(
+    `/api/admin/mais-cilios/combos/${encodeURIComponent(id)}`,
+    { method: 'DELETE' },
+  );
+}
+
+

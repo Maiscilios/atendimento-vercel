@@ -11,7 +11,9 @@ import {
   DollarSign,
   History,
   Home,
+  Images,
   KeyRound,
+  Layers,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -71,6 +73,8 @@ import { InterestedLeadsTabView } from './InterestedLeadsTabView';
 import { NotificationSettingsModal } from './NotificationSettingsModal';
 import { PanelSidebarNav, type SidebarNavItem } from './PanelSidebarNav';
 import { computeRangeForPreset, PeriodFilterBar, type PeriodRange } from './PeriodFilterBar';
+import { WorkCatalogAdminTab } from './WorkCatalogAdminTab';
+import { MaisCiliosAdminTab } from './MaisCiliosAdminTab';
 
 interface LaisAdminPanelProps {
   user: AuthUser;
@@ -88,6 +92,8 @@ type AdminTab =
   | 'agenda'
   | 'history'
   | 'finance'
+  | 'catalog'
+  | 'mais-cilios'
   | 'duda';
 
 const TABS: Array<SidebarNavItem<AdminTab>> = [
@@ -98,6 +104,8 @@ const TABS: Array<SidebarNavItem<AdminTab>> = [
   { id: 'agenda', label: 'Minha agenda', icon: Calendar },
   { id: 'history', label: 'Histórico de atendimentos', icon: History },
   { id: 'finance', label: 'Meu financeiro', icon: DollarSign },
+  { id: 'catalog', label: 'Catálogo de Trabalhos', icon: Images },
+  { id: 'mais-cilios', label: 'Página Mais Cílios', icon: Layers },
   { id: 'duda', label: 'Duda', icon: Sparkles },
 ];
 
@@ -1517,6 +1525,12 @@ export function LaisAdminPanel({
               </div>
             </div>
           )}
+
+          {/* Catálogo de Trabalhos (fotos reais) */}
+          {activeTab === 'catalog' && <WorkCatalogAdminTab />}
+
+          {/* Nova Página Mais Cílios (Catálogo 6 modelos, Procedimento, Vídeos, Combos) */}
+          {activeTab === 'mais-cilios' && <MaisCiliosAdminTab />}
 
           {/* 8. ABA EXCLUSIVA DA DUDA (INFORMAÇÕES CENTRALIZADAS SOMENTE AQUI) */}
           {activeTab === 'duda' && (

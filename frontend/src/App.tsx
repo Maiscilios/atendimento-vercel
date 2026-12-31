@@ -2,10 +2,16 @@ import { useEffect, useState } from 'react';
 import { AttendanceForm } from './components/AttendanceForm';
 import { DudaPanel } from './components/DudaPanel';
 import { HomeScreen } from './components/HomeScreen';
+import { HomeSwipeShell } from './components/HomeSwipeShell';
 import { InterestedLeadForm } from './components/InterestedLeadForm';
 import { LaisAdminPanel } from './components/LaisAdminPanel';
+import { LashCatalogGalleryPage } from './components/LashCatalogGalleryPage';
 import { LoginScreen } from './components/LoginScreen';
+import { MaisCiliosPage } from './components/MaisCiliosPage';
+import { ProceduresGuidePage } from './components/ProceduresGuidePage';
 import { PublicPreBookingForm } from './components/PublicPreBookingForm';
+import { WorkCatalogGallery } from './components/WorkCatalogGallery';
+import { CombosShowcasePage } from './components/CombosShowcasePage';
 import { fetchCurrentUser, logoutRequest } from './lib/api';
 import type { AuthUser, Professional } from '../../shared/catalog';
 
@@ -23,8 +29,43 @@ type ViewState =
   | { screen: 'form'; professional: Professional }
   | { screen: 'pre-booking' }
   | { screen: 'interested' }
+  | { screen: 'catalog' }
+  | { screen: 'lashes-catalog' }
+  | { screen: 'procedures' }
+  | { screen: 'combos' }
   | { screen: 'login'; exclusiveProfessional?: 'duda' }
   | { screen: 'panel' };
+
+function isCatalogRoute(): boolean {
+  if (typeof window === 'undefined') return false;
+  const normalized = window.location.pathname.replace(/\/+$/, '').toLowerCase();
+  return normalized === '/catalogo' || normalized === '/catalogo-de-trabalhos';
+}
+
+function getMaisCiliosSubRoute():
+  | 'page'
+  | 'lashes-catalog'
+  | 'procedures'
+  | 'combos'
+  | null {
+  if (typeof window === 'undefined') return null;
+  const normalized = window.location.pathname.replace(/\/+$/, '').toLowerCase();
+  if (normalized === '/mais-cilios') return 'page';
+  if (normalized === '/mais-cilios/catalogo') return 'lashes-catalog';
+  if (normalized === '/mais-cilios/procedimento') return 'procedures';
+  if (normalized === '/mais-cilios/combos') return 'combos';
+  return null;
+}
+
+function isDudaFormRoute(): boolean {
+  if (typeof window === 'undefined') return false;
+  const normalized = window.location.pathname.replace(/\/+$/, '').toLowerCase();
+  if (normalized === '/atendimento-duda' || normalized === '/duda/atendimento') {
+    return true;
+  }
+  const params = new URLSearchParams(window.location.search);
+  return params.get('formulario') === 'duda';
+}
 
 function isDudaLoginRoute(): boolean {
   if (typeof window === 'undefined') return false;
@@ -75,12 +116,31 @@ function parseDeepLinkFromSearch(): PanelDeepLink | null {
 }
 
 export default function App() {
-  const [dudaRoute, setDudaRoute] = useState<boolean>(() => isDudaLoginRoute());
-  const [view, setView] = useState<ViewState>(() =>
-    isDudaLoginRoute()
-      ? { screen: 'login', exclusiveProfessional: 'duda' }
-      : { screen: 'home' },
+  const [dudaFormRoute, setDudaFormRoute] = useState<boolean>(() =>
+    isDudaFormRoute(),
   );
+  const [dudaRoute, setDudaRoute] = useState<boolean>(
+    () => !isDudaFormRoute() && isDudaLoginRoute(),
+  );
+  const [homePage, setHomePage] = useState<0 | 1>(() =>
+    getMaisCiliosSubRoute() === 'page' ? 1 : 0,
+  );
+  const [view, setView] = useState<ViewState>(() => {
+    if (isDudaFormRoute()) {
+      return { screen: 'form', professional: 'duda' };
+    }
+    if (isDudaLoginRoute()) {
+      return { screen: 'login', exclusiveProfessional: 'duda' };
+    }
+    if (isCatalogRoute()) {
+      return { screen: 'catalog' };
+    }
+    const sub = getMaisCiliosSubRoute();
+    if (sub === 'lashes-catalog') return { screen: 'lashes-catalog' };
+    if (sub === 'procedures') return { screen: 'procedures' };
+    if (sub === 'combos') return { screen: 'combos' };
+    return { screen: 'home' };
+  });
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
   const [authChecked, setAuthChecked] = useState(false);
   const [pendingDeepLink, setPendingDeepLink] = useState<PanelDeepLink | null>(
@@ -89,10 +149,34 @@ export default function App() {
 
   useEffect(() => {
     const handlePopState = () => {
-      const isDuda = isDudaLoginRoute();
+      const isDudaForm = isDudaFormRoute();
+      const isDuda = !isDudaForm && isDudaLoginRoute();
+      setDudaFormRoute(isDudaForm);
       setDudaRoute(isDuda);
-      if (isDuda) {
+      if (isDudaForm) {
+        setView({ screen: 'form', professional: 'duda' });
+      } else if (isDuda) {
         setView({ screen: 'login', exclusiveProfessional: 'duda' });
+      } else if (isCatalogRoute()) {
+        setView({ screen: 'catalog' });
+      } else {
+        const sub = getMaisCiliosSubRoute();
+        if (sub === 'lashes-catalog') {
+          setView({ screen: 'lashes-catalog' });
+        } else if (sub === 'procedures') {
+          setView({ screen: 'procedures' });
+        } else if (sub === 'combos') {
+          setView({ screen: 'combos' });
+        } else if (sub === 'page') {
+          setHomePage(1);
+          setView({ screen: 'home' });
+        } else if (
+          window.location.pathname === '/' ||
+          window.location.pathname === ''
+        ) {
+          setHomePage(0);
+          setView({ screen: 'home' });
+        }
       }
     };
     window.addEventListener('popstate', handlePopState);
@@ -126,6 +210,8 @@ export default function App() {
   useEffect(() => {
     if (!authChecked) return;
 
+    if (dudaFormRoute) return;
+
     if (dudaRoute && currentUser && currentUser.role !== 'admin') {
       setView({ screen: 'panel' });
       return;
@@ -146,7 +232,7 @@ export default function App() {
     if (canAccessTarget) {
       setView({ screen: 'panel' });
     }
-  }, [authChecked, currentUser, dudaRoute, pendingDeepLink]);
+  }, [authChecked, currentUser, dudaFormRoute, dudaRoute, pendingDeepLink]);
 
   useEffect(() => {
     if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) {
@@ -224,11 +310,23 @@ export default function App() {
     if (typeof window !== 'undefined' && window.location.pathname !== '/') {
       window.history.pushState({}, '', '/');
     }
+    setDudaFormRoute(false);
     setDudaRoute(false);
+    setHomePage(0);
     setView({ screen: 'home' });
   }
 
-  if (!authChecked && (view.screen === 'panel' || dudaRoute)) {
+  function handleNavigateMaisCiliosHub() {
+    if (typeof window !== 'undefined' && window.location.pathname !== '/mais-cilios') {
+      window.history.pushState({}, '', '/mais-cilios');
+    }
+    setDudaFormRoute(false);
+    setDudaRoute(false);
+    setHomePage(1);
+    setView({ screen: 'home' });
+  }
+
+  if (!authChecked && (view.screen === 'panel' || dudaRoute) && !dudaFormRoute) {
     return (
       <div className="min-h-screen bg-background flex items-center justify-center text-sm text-text-secondary">
         Carregando sistema MAIS CÍLIOS...
@@ -239,8 +337,12 @@ export default function App() {
   if (view.screen === 'form') {
     return (
       <AttendanceForm
-        professional={view.professional}
-        onBack={() => setView({ screen: 'home' })}
+        professional={dudaFormRoute ? 'duda' : view.professional}
+        exclusiveDirect={dudaFormRoute}
+        onBack={() => {
+          if (dudaFormRoute) return;
+          setView({ screen: 'home' });
+        }}
       />
     );
   }
@@ -251,6 +353,22 @@ export default function App() {
 
   if (view.screen === 'interested') {
     return <InterestedLeadForm onBack={() => setView({ screen: 'home' })} />;
+  }
+
+  if (view.screen === 'catalog') {
+    return <WorkCatalogGallery onBack={handleNavigateHome} />;
+  }
+
+  if (view.screen === 'lashes-catalog') {
+    return <LashCatalogGalleryPage onBack={handleNavigateMaisCiliosHub} />;
+  }
+
+  if (view.screen === 'procedures') {
+    return <ProceduresGuidePage onBack={handleNavigateMaisCiliosHub} />;
+  }
+
+  if (view.screen === 'combos') {
+    return <CombosShowcasePage onBack={handleNavigateMaisCiliosHub} />;
   }
 
   if (dudaRoute && currentUser && currentUser.role === 'admin' && view.screen !== 'panel') {
@@ -325,14 +443,59 @@ export default function App() {
   }
 
   return (
-    <HomeScreen
-      currentUser={currentUser}
-      onSelectProfessional={(professional) =>
-        setView({ screen: 'form', professional })
+    <HomeSwipeShell
+      activePage={homePage}
+      onChangePage={(page) => {
+        setHomePage(page);
+        if (typeof window !== 'undefined') {
+          const nextPath = page === 1 ? '/mais-cilios' : '/';
+          if (window.location.pathname !== nextPath) {
+            window.history.replaceState({}, '', nextPath);
+          }
+        }
+      }}
+      firstPage={
+        <HomeScreen
+          currentUser={currentUser}
+          onSelectProfessional={(professional) =>
+            setView({ screen: 'form', professional })
+          }
+          onOpenStaffAccess={handleOpenStaffAccess}
+          onOpenPreBooking={() => setView({ screen: 'pre-booking' })}
+          onOpenInterestedLead={() => setView({ screen: 'interested' })}
+        />
       }
-      onOpenStaffAccess={handleOpenStaffAccess}
-      onOpenPreBooking={() => setView({ screen: 'pre-booking' })}
-      onOpenInterestedLead={() => setView({ screen: 'interested' })}
+      secondPage={
+        <MaisCiliosPage
+          currentUser={currentUser}
+          onSwipeBackHome={() => {
+            setHomePage(0);
+            if (typeof window !== 'undefined' && window.location.pathname !== '/') {
+              window.history.replaceState({}, '', '/');
+            }
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          }}
+          onOpenStaffAccess={handleOpenStaffAccess}
+          onOpenLashCatalog={() => {
+            if (typeof window !== 'undefined') {
+              window.history.pushState({}, '', '/mais-cilios/catalogo');
+            }
+            setView({ screen: 'lashes-catalog' });
+          }}
+          onOpenProcedures={() => {
+            if (typeof window !== 'undefined') {
+              window.history.pushState({}, '', '/mais-cilios/procedimento');
+            }
+            setView({ screen: 'procedures' });
+          }}
+          onOpenCombos={() => {
+            if (typeof window !== 'undefined') {
+              window.history.pushState({}, '', '/mais-cilios/combos');
+            }
+            setView({ screen: 'combos' });
+          }}
+        />
+      }
     />
   );
 }

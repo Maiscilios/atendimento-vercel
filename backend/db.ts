@@ -17,19 +17,29 @@ import {
   type ServiceCategoryId,
   type ServiceItem,
   type UserRole,
+  type WorkCatalogCategoryId,
+  type LashCatalogModelId,
+  type ProcedureTopicId,
 } from '../shared/catalog.ts';
 import type {
   AgendaAppointment,
   AgendaAppointmentStatus,
   InterestedLead,
   InterestedLeadService,
+  LashCatalogPhoto,
   PayoutStatus,
+  ProcedureGuide,
+  ProcedureVideo,
   PushSubscriptionInfo,
   ReturnRequest,
   ReturnRequestStatus,
   SetupStatus,
+  StudioCombo,
   StudioNotification,
   StudioNotificationType,
+  StudioVideoMimeType,
+  WorkCatalogMimeType,
+  WorkCatalogPhoto,
 } from '../shared/panelTypes.ts';
 
 const SCHEMA = `
@@ -267,6 +277,77 @@ const SCHEMA = `
 
   CREATE INDEX IF NOT EXISTS idx_push_subscriptions_user
     ON push_subscriptions(user_id);
+
+  CREATE TABLE IF NOT EXISTS work_catalog_photos (
+    id TEXT PRIMARY KEY,
+    category TEXT NOT NULL CHECK(category IN ('volume_brasileiro', 'volume_5d', 'fox_express', '5d_express', '6d_express')),
+    caption TEXT NOT NULL DEFAULT '',
+    mime_type TEXT NOT NULL CHECK(mime_type IN ('image/jpeg', 'image/png', 'image/webp')),
+    file_size INTEGER NOT NULL CHECK(file_size > 0),
+    image_data BYTEA NOT NULL,
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_work_catalog_photos_cat_order
+    ON work_catalog_photos(category, sort_order ASC, created_at ASC);
+
+  CREATE TABLE IF NOT EXISTS lash_catalog_photos (
+    id TEXT PRIMARY KEY,
+    model TEXT NOT NULL CHECK(model IN ('volume_brasileiro', 'volume_brasileiro_express', 'volume_5d', 'volume_5d_express', 'volume_6d_express', 'fox')),
+    caption TEXT NOT NULL DEFAULT '',
+    mime_type TEXT NOT NULL CHECK(mime_type IN ('image/jpeg', 'image/png', 'image/webp')),
+    file_size INTEGER NOT NULL CHECK(file_size > 0),
+    image_data BYTEA NOT NULL,
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_lash_catalog_photos_model_order
+    ON lash_catalog_photos(model, sort_order ASC, created_at ASC);
+
+  CREATE TABLE IF NOT EXISTS procedure_guides (
+    id TEXT PRIMARY KEY CHECK(id IN ('aplicacao', 'cuidados', 'manutencao')),
+    title TEXT NOT NULL,
+    body_text TEXT NOT NULL DEFAULT '',
+    updated_at TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS procedure_videos (
+    id TEXT PRIMARY KEY,
+    topic_id TEXT NOT NULL CHECK(topic_id IN ('aplicacao', 'cuidados', 'manutencao')),
+    title TEXT NOT NULL DEFAULT '',
+    source_type TEXT NOT NULL CHECK(source_type IN ('upload', 'external_url')),
+    external_url TEXT,
+    mime_type TEXT CHECK(mime_type IS NULL OR mime_type IN ('video/mp4', 'video/webm', 'video/quicktime')),
+    file_size INTEGER NOT NULL DEFAULT 0,
+    video_data BYTEA,
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_procedure_videos_topic_order
+    ON procedure_videos(topic_id, sort_order ASC, created_at ASC);
+
+  CREATE TABLE IF NOT EXISTS studio_combos (
+    id TEXT PRIMARY KEY,
+    title TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    price NUMERIC(12, 2) NOT NULL CHECK(price >= 0),
+    active INTEGER NOT NULL DEFAULT 1 CHECK(active IN (0, 1)),
+    mime_type TEXT CHECK(mime_type IS NULL OR mime_type IN ('image/jpeg', 'image/png', 'image/webp')),
+    file_size INTEGER NOT NULL DEFAULT 0,
+    image_data BYTEA,
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_studio_combos_order
+    ON studio_combos(sort_order ASC, created_at ASC);
 `;
 
 interface DbUserRow {
@@ -374,6 +455,106 @@ const memoryInterestedIdempotency = new Map<string, InterestedLead>();
 const memoryNotifications = new Map<string, StudioNotification>();
 const memoryAppSettings = new Map<string, string>();
 const memoryPushSubscriptions = new Map<string, MemoryPushSubscription>();
+
+interface MemoryWorkCatalogPhoto {
+  id: string;
+  category: WorkCatalogCategoryId;
+  caption: string;
+  mimeType: WorkCatalogMimeType;
+  fileSize: number;
+  imageData: Buffer;
+  sortOrder: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+const memoryCatalogPhotos = new Map<string, MemoryWorkCatalogPhoto>();
+
+interface MemoryLashCatalogPhoto {
+  id: string;
+  model: LashCatalogModelId;
+  caption: string;
+  mimeType: WorkCatalogMimeType;
+  fileSize: number;
+  imageData: Buffer;
+  sortOrder: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+const memoryLashPhotos = new Map<string, MemoryLashCatalogPhoto>();
+
+const DEFAULT_PROCEDURE_GUIDES: Record<
+  ProcedureTopicId,
+  { title: string; bodyText: string }
+> = {
+  aplicacao: {
+    title: 'Como é feita a aplicação?',
+    bodyText:
+      'Na extensão de cílios, cada fio ou fan sintético é cuidadosamente isolado e acoplado a um fio natural com técnica precisa, respeitando a saúde e o crescimento natural dos seus cílios.',
+  },
+  cuidados: {
+    title: 'Cuidados em casa',
+    bodyText:
+      'Higienize seus cílios diariamente com shampoo neutro ou espuma própria para extensão de cílios, utilizando um pincel macio com movimentos delicados. Enxágue bem com água corrente, seque suavemente sem esfregar e penteie com a escovinha após secos.',
+  },
+  manutencao: {
+    title: 'Como funciona a manutenção e por que ela é importante?',
+    bodyText:
+      'Com o ciclo natural de crescimento e renovação dos cílios, parte dos fios se solta ao longo das semanas. Na manutenção, realizamos a higienização, remoção dos fios crescidos e reposição para manter o volume e a beleza do olhar.\n\nO prazo ideal de retorno é de 15 a 20 dias. Quando houver poucos fios restantes ou ultrapassar o período de manutenção, é recomendada uma nova aplicação completa.',
+  },
+};
+
+interface MemoryProcedureGuide {
+  id: ProcedureTopicId;
+  title: string;
+  bodyText: string;
+  updatedAt: string;
+}
+
+const memoryProcedureGuides = new Map<ProcedureTopicId, MemoryProcedureGuide>(
+  (Object.keys(DEFAULT_PROCEDURE_GUIDES) as ProcedureTopicId[]).map((id) => [
+    id,
+    {
+      id,
+      title: DEFAULT_PROCEDURE_GUIDES[id].title,
+      bodyText: DEFAULT_PROCEDURE_GUIDES[id].bodyText,
+      updatedAt: new Date().toISOString(),
+    },
+  ]),
+);
+
+interface MemoryProcedureVideo {
+  id: string;
+  topicId: ProcedureTopicId;
+  title: string;
+  sourceType: 'upload' | 'external_url';
+  externalUrl: string | null;
+  mimeType: StudioVideoMimeType | null;
+  fileSize: number;
+  videoData: Buffer | null;
+  sortOrder: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+const memoryProcedureVideos = new Map<string, MemoryProcedureVideo>();
+
+interface MemoryStudioCombo {
+  id: string;
+  title: string;
+  description: string;
+  price: number;
+  active: boolean;
+  mimeType: WorkCatalogMimeType | null;
+  fileSize: number;
+  imageData: Buffer | null;
+  sortOrder: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+const memoryStudioCombos = new Map<string, MemoryStudioCombo>();
 
 export function normalizeClientName(name: string): string {
   return name
@@ -547,7 +728,7 @@ async function prepareDatabase(): Promise<void> {
 
 async function execute<T extends QueryResultRow = QueryResultRow>(
   sql: string,
-  args: Array<string | number | null> = [],
+  args: Array<string | number | Buffer | null> = [],
   client?: PoolClient,
 ) {
   await initializeDatabase();
@@ -4234,4 +4415,1329 @@ export async function deleteInterestedLead(id: string): Promise<boolean> {
   return (res.rowCount ?? 0) > 0;
 }
 
+// ============================================================================
+// WORK CATALOG PHOTOS
+// ============================================================================
+
+interface DbWorkCatalogPhotoRow extends QueryResultRow {
+  id: string;
+  category: WorkCatalogCategoryId;
+  caption: string;
+  mime_type: WorkCatalogMimeType;
+  file_size: number;
+  sort_order: number;
+  created_at: string;
+  updated_at: string;
+}
+
+interface DbWorkCatalogPhotoBinaryRow extends QueryResultRow {
+  id: string;
+  mime_type: WorkCatalogMimeType;
+  image_data: Buffer;
+  updated_at: string;
+}
+
+function buildCatalogPhotoUrl(id: string, updatedAt: string): string {
+  return `/api/catalog/photos/${encodeURIComponent(id)}/image?v=${encodeURIComponent(updatedAt)}`;
+}
+
+function mapWorkCatalogPhotoRow(row: DbWorkCatalogPhotoRow): WorkCatalogPhoto {
+  return {
+    id: row.id,
+    category: row.category,
+    caption: row.caption ?? '',
+    mimeType: row.mime_type,
+    fileSize: Number(row.file_size),
+    imageUrl: buildCatalogPhotoUrl(row.id, row.updated_at),
+    sortOrder: Number(row.sort_order),
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+export async function listWorkCatalogPhotos(
+  category?: WorkCatalogCategoryId,
+): Promise<WorkCatalogPhoto[]> {
+  if (!isDatabaseConfigured()) {
+    return Array.from(memoryCatalogPhotos.values())
+      .filter((item) => !category || item.category === category)
+      .sort(
+        (a, b) =>
+          a.sortOrder - b.sortOrder || a.createdAt.localeCompare(b.createdAt),
+      )
+      .map((item) => ({
+        id: item.id,
+        category: item.category,
+        caption: item.caption,
+        mimeType: item.mimeType,
+        fileSize: item.fileSize,
+        imageUrl: buildCatalogPhotoUrl(item.id, item.updatedAt),
+        sortOrder: item.sortOrder,
+        createdAt: item.createdAt,
+        updatedAt: item.updatedAt,
+      }));
+  }
+
+  const { rows } = category
+    ? await execute<DbWorkCatalogPhotoRow>(
+        `SELECT id, category, caption, mime_type, file_size, sort_order, created_at, updated_at
+         FROM work_catalog_photos
+         WHERE category = $1
+         ORDER BY sort_order ASC, created_at ASC`,
+        [category],
+      )
+    : await execute<DbWorkCatalogPhotoRow>(
+        `SELECT id, category, caption, mime_type, file_size, sort_order, created_at, updated_at
+         FROM work_catalog_photos
+         ORDER BY sort_order ASC, created_at ASC`,
+      );
+  return rows.map(mapWorkCatalogPhotoRow);
+}
+
+export async function getWorkCatalogPhotoBinary(id: string): Promise<{
+  id: string;
+  mimeType: WorkCatalogMimeType;
+  imageData: Buffer;
+  updatedAt: string;
+} | null> {
+  if (!isDatabaseConfigured()) {
+    const found = memoryCatalogPhotos.get(id);
+    if (!found) return null;
+    return {
+      id: found.id,
+      mimeType: found.mimeType,
+      imageData: found.imageData,
+      updatedAt: found.updatedAt,
+    };
+  }
+
+  const { rows } = await execute<DbWorkCatalogPhotoBinaryRow>(
+    `SELECT id, mime_type, image_data, updated_at
+     FROM work_catalog_photos
+     WHERE id = $1`,
+    [id],
+  );
+  const row = rows[0];
+  if (!row) return null;
+  return {
+    id: row.id,
+    mimeType: row.mime_type,
+    imageData: Buffer.isBuffer(row.image_data)
+      ? row.image_data
+      : Buffer.from(row.image_data),
+    updatedAt: row.updated_at,
+  };
+}
+
+export async function insertWorkCatalogPhoto(input: {
+  category: WorkCatalogCategoryId;
+  caption?: string;
+  mimeType: WorkCatalogMimeType;
+  imageData: Buffer;
+}): Promise<WorkCatalogPhoto> {
+  const id = `cat_${crypto.randomUUID().replace(/-/g, '')}`;
+  const now = new Date().toISOString();
+  const caption = (input.caption ?? '').trim().slice(0, 140);
+  const fileSize = input.imageData.byteLength;
+
+  if (!isDatabaseConfigured()) {
+    let maxOrder = -1;
+    for (const item of memoryCatalogPhotos.values()) {
+      if (item.category === input.category && item.sortOrder > maxOrder) {
+        maxOrder = item.sortOrder;
+      }
+    }
+    const record: MemoryWorkCatalogPhoto = {
+      id,
+      category: input.category,
+      caption,
+      mimeType: input.mimeType,
+      fileSize,
+      imageData: Buffer.from(input.imageData),
+      sortOrder: maxOrder + 1,
+      createdAt: now,
+      updatedAt: now,
+    };
+    memoryCatalogPhotos.set(id, record);
+    return {
+      id: record.id,
+      category: record.category,
+      caption: record.caption,
+      mimeType: record.mimeType,
+      fileSize: record.fileSize,
+      imageUrl: buildCatalogPhotoUrl(record.id, record.updatedAt),
+      sortOrder: record.sortOrder,
+      createdAt: record.createdAt,
+      updatedAt: record.updatedAt,
+    };
+  }
+
+  const orderRes = await execute<{ next_order: number }>(
+    `SELECT COALESCE(MAX(sort_order), -1) + 1 AS next_order
+     FROM work_catalog_photos
+     WHERE category = $1`,
+    [input.category],
+  );
+  const sortOrder = Number(orderRes.rows[0]?.next_order ?? 0);
+
+  const { rows } = await execute<DbWorkCatalogPhotoRow>(
+    `INSERT INTO work_catalog_photos
+       (id, category, caption, mime_type, file_size, image_data, sort_order, created_at, updated_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+     RETURNING id, category, caption, mime_type, file_size, sort_order, created_at, updated_at`,
+    [
+      id,
+      input.category,
+      caption,
+      input.mimeType,
+      fileSize,
+      input.imageData,
+      sortOrder,
+      now,
+      now,
+    ],
+  );
+  return mapWorkCatalogPhotoRow(rows[0]);
+}
+
+export async function replaceWorkCatalogPhotoImage(
+  id: string,
+  input: {
+    mimeType: WorkCatalogMimeType;
+    imageData: Buffer;
+    caption?: string;
+  },
+): Promise<WorkCatalogPhoto | null> {
+  const now = new Date().toISOString();
+  const fileSize = input.imageData.byteLength;
+  const hasCaption = typeof input.caption === 'string';
+  const normalizedCaption = hasCaption ? input.caption!.trim().slice(0, 140) : '';
+
+  if (!isDatabaseConfigured()) {
+    const existing = memoryCatalogPhotos.get(id);
+    if (!existing) return null;
+    existing.mimeType = input.mimeType;
+    existing.imageData = Buffer.from(input.imageData);
+    existing.fileSize = fileSize;
+    if (hasCaption) {
+      existing.caption = normalizedCaption;
+    }
+    existing.updatedAt = now;
+    return {
+      id: existing.id,
+      category: existing.category,
+      caption: existing.caption,
+      mimeType: existing.mimeType,
+      fileSize: existing.fileSize,
+      imageUrl: buildCatalogPhotoUrl(existing.id, existing.updatedAt),
+      sortOrder: existing.sortOrder,
+      createdAt: existing.createdAt,
+      updatedAt: existing.updatedAt,
+    };
+  }
+
+  const { rows } = hasCaption
+    ? await execute<DbWorkCatalogPhotoRow>(
+        `UPDATE work_catalog_photos
+         SET mime_type = $1, file_size = $2, image_data = $3, caption = $4, updated_at = $5
+         WHERE id = $6
+         RETURNING id, category, caption, mime_type, file_size, sort_order, created_at, updated_at`,
+        [input.mimeType, fileSize, input.imageData, normalizedCaption, now, id],
+      )
+    : await execute<DbWorkCatalogPhotoRow>(
+        `UPDATE work_catalog_photos
+         SET mime_type = $1, file_size = $2, image_data = $3, updated_at = $4
+         WHERE id = $5
+         RETURNING id, category, caption, mime_type, file_size, sort_order, created_at, updated_at`,
+        [input.mimeType, fileSize, input.imageData, now, id],
+      );
+  return rows[0] ? mapWorkCatalogPhotoRow(rows[0]) : null;
+}
+
+export async function deleteWorkCatalogPhoto(id: string): Promise<boolean> {
+  if (!isDatabaseConfigured()) {
+    return memoryCatalogPhotos.delete(id);
+  }
+  const res = await execute('DELETE FROM work_catalog_photos WHERE id = $1', [id]);
+  return (res.rowCount ?? 0) > 0;
+}
+
+// ============================================================================
+// MAIS CÍLIOS — CATÁLOGO DE CÍLIOS (6 MODELOS)
+// ============================================================================
+
+interface DbLashCatalogPhotoRow extends QueryResultRow {
+  id: string;
+  model: LashCatalogModelId;
+  caption: string;
+  mime_type: WorkCatalogMimeType;
+  file_size: number;
+  sort_order: number;
+  created_at: string;
+  updated_at: string;
+}
+
+function buildLashPhotoUrl(id: string, updatedAt: string): string {
+  return `/api/mais-cilios/lash-photos/${encodeURIComponent(id)}/image?v=${encodeURIComponent(updatedAt)}`;
+}
+
+function mapLashPhotoRow(row: DbLashCatalogPhotoRow): LashCatalogPhoto {
+  return {
+    id: row.id,
+    model: row.model,
+    caption: row.caption ?? '',
+    mimeType: row.mime_type,
+    fileSize: Number(row.file_size),
+    imageUrl: buildLashPhotoUrl(row.id, row.updated_at),
+    sortOrder: Number(row.sort_order),
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+export async function listLashCatalogPhotos(
+  model?: LashCatalogModelId,
+): Promise<LashCatalogPhoto[]> {
+  if (!isDatabaseConfigured()) {
+    return Array.from(memoryLashPhotos.values())
+      .filter((item) => !model || item.model === model)
+      .sort(
+        (a, b) =>
+          a.sortOrder - b.sortOrder || a.createdAt.localeCompare(b.createdAt),
+      )
+      .map((item) => ({
+        id: item.id,
+        model: item.model,
+        caption: item.caption,
+        mimeType: item.mimeType,
+        fileSize: item.fileSize,
+        imageUrl: buildLashPhotoUrl(item.id, item.updatedAt),
+        sortOrder: item.sortOrder,
+        createdAt: item.createdAt,
+        updatedAt: item.updatedAt,
+      }));
+  }
+
+  const { rows } = model
+    ? await execute<DbLashCatalogPhotoRow>(
+        `SELECT id, model, caption, mime_type, file_size, sort_order, created_at, updated_at
+         FROM lash_catalog_photos
+         WHERE model = $1
+         ORDER BY sort_order ASC, created_at ASC`,
+        [model],
+      )
+    : await execute<DbLashCatalogPhotoRow>(
+        `SELECT id, model, caption, mime_type, file_size, sort_order, created_at, updated_at
+         FROM lash_catalog_photos
+         ORDER BY sort_order ASC, created_at ASC`,
+      );
+  return rows.map(mapLashPhotoRow);
+}
+
+export async function getLashCatalogPhotoBinary(id: string): Promise<{
+  id: string;
+  mimeType: WorkCatalogMimeType;
+  imageData: Buffer;
+  updatedAt: string;
+} | null> {
+  if (!isDatabaseConfigured()) {
+    const found = memoryLashPhotos.get(id);
+    if (!found) return null;
+    return {
+      id: found.id,
+      mimeType: found.mimeType,
+      imageData: found.imageData,
+      updatedAt: found.updatedAt,
+    };
+  }
+
+  const { rows } = await execute<DbWorkCatalogPhotoBinaryRow>(
+    `SELECT id, mime_type, image_data, updated_at
+     FROM lash_catalog_photos
+     WHERE id = $1`,
+    [id],
+  );
+  const row = rows[0];
+  if (!row) return null;
+  return {
+    id: row.id,
+    mimeType: row.mime_type,
+    imageData: Buffer.isBuffer(row.image_data)
+      ? row.image_data
+      : Buffer.from(row.image_data),
+    updatedAt: row.updated_at,
+  };
+}
+
+export async function insertLashCatalogPhoto(input: {
+  model: LashCatalogModelId;
+  caption?: string;
+  mimeType: WorkCatalogMimeType;
+  imageData: Buffer;
+}): Promise<LashCatalogPhoto> {
+  const id = `lash_${crypto.randomUUID().replace(/-/g, '')}`;
+  const now = new Date().toISOString();
+  const caption = (input.caption ?? '').trim().slice(0, 140);
+  const fileSize = input.imageData.byteLength;
+
+  if (!isDatabaseConfigured()) {
+    let maxOrder = -1;
+    for (const item of memoryLashPhotos.values()) {
+      if (item.model === input.model && item.sortOrder > maxOrder) {
+        maxOrder = item.sortOrder;
+      }
+    }
+    const record: MemoryLashCatalogPhoto = {
+      id,
+      model: input.model,
+      caption,
+      mimeType: input.mimeType,
+      fileSize,
+      imageData: Buffer.from(input.imageData),
+      sortOrder: maxOrder + 1,
+      createdAt: now,
+      updatedAt: now,
+    };
+    memoryLashPhotos.set(id, record);
+    return {
+      id: record.id,
+      model: record.model,
+      caption: record.caption,
+      mimeType: record.mimeType,
+      fileSize: record.fileSize,
+      imageUrl: buildLashPhotoUrl(record.id, record.updatedAt),
+      sortOrder: record.sortOrder,
+      createdAt: record.createdAt,
+      updatedAt: record.updatedAt,
+    };
+  }
+
+  const orderRes = await execute<{ next_order: number }>(
+    `SELECT COALESCE(MAX(sort_order), -1) + 1 AS next_order
+     FROM lash_catalog_photos
+     WHERE model = $1`,
+    [input.model],
+  );
+  const sortOrder = Number(orderRes.rows[0]?.next_order ?? 0);
+
+  const { rows } = await execute<DbLashCatalogPhotoRow>(
+    `INSERT INTO lash_catalog_photos
+       (id, model, caption, mime_type, file_size, image_data, sort_order, created_at, updated_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+     RETURNING id, model, caption, mime_type, file_size, sort_order, created_at, updated_at`,
+    [
+      id,
+      input.model,
+      caption,
+      input.mimeType,
+      fileSize,
+      input.imageData,
+      sortOrder,
+      now,
+      now,
+    ],
+  );
+  return mapLashPhotoRow(rows[0]);
+}
+
+export async function updateLashCatalogPhotoMeta(
+  id: string,
+  input: { caption?: string; model?: LashCatalogModelId },
+): Promise<LashCatalogPhoto | null> {
+  const now = new Date().toISOString();
+
+  if (!isDatabaseConfigured()) {
+    const existing = memoryLashPhotos.get(id);
+    if (!existing) return null;
+    if (typeof input.caption === 'string') {
+      existing.caption = input.caption.trim().slice(0, 140);
+    }
+    if (input.model) {
+      existing.model = input.model;
+    }
+    existing.updatedAt = now;
+    return {
+      id: existing.id,
+      model: existing.model,
+      caption: existing.caption,
+      mimeType: existing.mimeType,
+      fileSize: existing.fileSize,
+      imageUrl: buildLashPhotoUrl(existing.id, existing.updatedAt),
+      sortOrder: existing.sortOrder,
+      createdAt: existing.createdAt,
+      updatedAt: existing.updatedAt,
+    };
+  }
+
+  const existingRes = await execute<DbLashCatalogPhotoRow>(
+    `SELECT id, model, caption, mime_type, file_size, sort_order, created_at, updated_at
+     FROM lash_catalog_photos WHERE id = $1`,
+    [id],
+  );
+  const current = existingRes.rows[0];
+  if (!current) return null;
+
+  const nextCaption =
+    typeof input.caption === 'string'
+      ? input.caption.trim().slice(0, 140)
+      : current.caption;
+  const nextModel = input.model ?? current.model;
+
+  const { rows } = await execute<DbLashCatalogPhotoRow>(
+    `UPDATE lash_catalog_photos
+     SET caption = $1, model = $2, updated_at = $3
+     WHERE id = $4
+     RETURNING id, model, caption, mime_type, file_size, sort_order, created_at, updated_at`,
+    [nextCaption, nextModel, now, id],
+  );
+  return rows[0] ? mapLashPhotoRow(rows[0]) : null;
+}
+
+export async function replaceLashCatalogPhotoImage(
+  id: string,
+  input: {
+    mimeType: WorkCatalogMimeType;
+    imageData: Buffer;
+    caption?: string;
+  },
+): Promise<LashCatalogPhoto | null> {
+  const now = new Date().toISOString();
+  const fileSize = input.imageData.byteLength;
+  const hasCaption = typeof input.caption === 'string';
+  const normalizedCaption = hasCaption ? input.caption!.trim().slice(0, 140) : '';
+
+  if (!isDatabaseConfigured()) {
+    const existing = memoryLashPhotos.get(id);
+    if (!existing) return null;
+    existing.mimeType = input.mimeType;
+    existing.imageData = Buffer.from(input.imageData);
+    existing.fileSize = fileSize;
+    if (hasCaption) existing.caption = normalizedCaption;
+    existing.updatedAt = now;
+    return {
+      id: existing.id,
+      model: existing.model,
+      caption: existing.caption,
+      mimeType: existing.mimeType,
+      fileSize: existing.fileSize,
+      imageUrl: buildLashPhotoUrl(existing.id, existing.updatedAt),
+      sortOrder: existing.sortOrder,
+      createdAt: existing.createdAt,
+      updatedAt: existing.updatedAt,
+    };
+  }
+
+  const { rows } = hasCaption
+    ? await execute<DbLashCatalogPhotoRow>(
+        `UPDATE lash_catalog_photos
+         SET mime_type = $1, file_size = $2, image_data = $3, caption = $4, updated_at = $5
+         WHERE id = $6
+         RETURNING id, model, caption, mime_type, file_size, sort_order, created_at, updated_at`,
+        [input.mimeType, fileSize, input.imageData, normalizedCaption, now, id],
+      )
+    : await execute<DbLashCatalogPhotoRow>(
+        `UPDATE lash_catalog_photos
+         SET mime_type = $1, file_size = $2, image_data = $3, updated_at = $4
+         WHERE id = $5
+         RETURNING id, model, caption, mime_type, file_size, sort_order, created_at, updated_at`,
+        [input.mimeType, fileSize, input.imageData, now, id],
+      );
+  return rows[0] ? mapLashPhotoRow(rows[0]) : null;
+}
+
+export async function deleteLashCatalogPhoto(id: string): Promise<boolean> {
+  if (!isDatabaseConfigured()) {
+    return memoryLashPhotos.delete(id);
+  }
+  const res = await execute('DELETE FROM lash_catalog_photos WHERE id = $1', [id]);
+  return (res.rowCount ?? 0) > 0;
+}
+
+// ============================================================================
+// MAIS CÍLIOS — CONHEÇA O PROCEDIMENTO (TEXTOS E VÍDEOS)
+// ============================================================================
+
+interface DbProcedureGuideRow extends QueryResultRow {
+  id: ProcedureTopicId;
+  title: string;
+  body_text: string;
+  updated_at: string;
+}
+
+interface DbProcedureVideoRow extends QueryResultRow {
+  id: string;
+  topic_id: ProcedureTopicId;
+  title: string;
+  source_type: 'upload' | 'external_url';
+  external_url: string | null;
+  mime_type: StudioVideoMimeType | null;
+  file_size: number;
+  sort_order: number;
+  created_at: string;
+  updated_at: string;
+}
+
+interface DbProcedureVideoBinaryRow extends QueryResultRow {
+  id: string;
+  mime_type: StudioVideoMimeType;
+  video_data: Buffer;
+  updated_at: string;
+}
+
+function buildProcedureVideoUrl(id: string, updatedAt: string): string {
+  return `/api/mais-cilios/videos/${encodeURIComponent(id)}/stream?v=${encodeURIComponent(updatedAt)}`;
+}
+
+function mapProcedureVideoRow(row: DbProcedureVideoRow): ProcedureVideo {
+  return {
+    id: row.id,
+    topicId: row.topic_id,
+    title: row.title ?? '',
+    sourceType: row.source_type,
+    externalUrl: row.external_url ?? null,
+    videoUrl:
+      row.source_type === 'upload'
+        ? buildProcedureVideoUrl(row.id, row.updated_at)
+        : null,
+    mimeType: row.mime_type ?? null,
+    fileSize: Number(row.file_size ?? 0),
+    sortOrder: Number(row.sort_order),
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+export async function listProcedureGuides(): Promise<ProcedureGuide[]> {
+  const orderedIds: ProcedureTopicId[] = ['aplicacao', 'cuidados', 'manutencao'];
+
+  if (!isDatabaseConfigured()) {
+    const allVideos = Array.from(memoryProcedureVideos.values()).sort(
+      (a, b) =>
+        a.sortOrder - b.sortOrder || a.createdAt.localeCompare(b.createdAt),
+    );
+    return orderedIds.map((id) => {
+      const guide = memoryProcedureGuides.get(id)!;
+      const videos: ProcedureVideo[] = allVideos
+        .filter((v) => v.topicId === id)
+        .map((v) => ({
+          id: v.id,
+          topicId: v.topicId,
+          title: v.title,
+          sourceType: v.sourceType,
+          externalUrl: v.externalUrl,
+          videoUrl:
+            v.sourceType === 'upload'
+              ? buildProcedureVideoUrl(v.id, v.updatedAt)
+              : null,
+          mimeType: v.mimeType,
+          fileSize: v.fileSize,
+          sortOrder: v.sortOrder,
+          createdAt: v.createdAt,
+          updatedAt: v.updatedAt,
+        }));
+      return {
+        id: guide.id,
+        title: guide.title,
+        bodyText: guide.bodyText,
+        updatedAt: guide.updatedAt,
+        videos,
+      };
+    });
+  }
+
+  // Ensure default editable guides exist in PostgreSQL
+  const now = new Date().toISOString();
+  for (const id of orderedIds) {
+    const defaults = DEFAULT_PROCEDURE_GUIDES[id];
+    await execute(
+      `INSERT INTO procedure_guides (id, title, body_text, updated_at)
+       VALUES ($1, $2, $3, $4)
+       ON CONFLICT (id) DO NOTHING`,
+      [id, defaults.title, defaults.bodyText, now],
+    );
+  }
+
+  const [guideRes, videoRes] = await Promise.all([
+    execute<DbProcedureGuideRow>(
+      `SELECT id, title, body_text, updated_at FROM procedure_guides`,
+    ),
+    execute<DbProcedureVideoRow>(
+      `SELECT id, topic_id, title, source_type, external_url, mime_type, file_size, sort_order, created_at, updated_at
+       FROM procedure_videos
+       ORDER BY sort_order ASC, created_at ASC`,
+    ),
+  ]);
+
+  const guideMap = new Map(guideRes.rows.map((row) => [row.id, row]));
+  const mappedVideos = videoRes.rows.map(mapProcedureVideoRow);
+
+  return orderedIds.map((id) => {
+    const row = guideMap.get(id);
+    return {
+      id,
+      title: row?.title ?? DEFAULT_PROCEDURE_GUIDES[id].title,
+      bodyText: row?.body_text ?? DEFAULT_PROCEDURE_GUIDES[id].bodyText,
+      updatedAt: row?.updated_at ?? now,
+      videos: mappedVideos.filter((v) => v.topicId === id),
+    };
+  });
+}
+
+export async function updateProcedureGuide(
+  id: ProcedureTopicId,
+  input: { title: string; bodyText: string },
+): Promise<ProcedureGuide> {
+  const now = new Date().toISOString();
+  const title = input.title.trim().slice(0, 160);
+  const bodyText = input.bodyText.trim().slice(0, 10000);
+
+  if (!isDatabaseConfigured()) {
+    memoryProcedureGuides.set(id, { id, title, bodyText, updatedAt: now });
+    const all = await listProcedureGuides();
+    return all.find((g) => g.id === id)!;
+  }
+
+  await execute(
+    `INSERT INTO procedure_guides (id, title, body_text, updated_at)
+     VALUES ($1, $2, $3, $4)
+     ON CONFLICT (id) DO UPDATE
+       SET title = EXCLUDED.title,
+           body_text = EXCLUDED.body_text,
+           updated_at = EXCLUDED.updated_at`,
+    [id, title, bodyText, now],
+  );
+  const all = await listProcedureGuides();
+  return all.find((g) => g.id === id)!;
+}
+
+export async function insertProcedureUploadedVideo(input: {
+  topicId: ProcedureTopicId;
+  title?: string;
+  mimeType: StudioVideoMimeType;
+  videoData: Buffer;
+}): Promise<ProcedureVideo> {
+  const id = `vid_${crypto.randomUUID().replace(/-/g, '')}`;
+  const now = new Date().toISOString();
+  const title = (input.title ?? '').trim().slice(0, 140);
+  const fileSize = input.videoData.byteLength;
+
+  if (!isDatabaseConfigured()) {
+    let maxOrder = -1;
+    for (const item of memoryProcedureVideos.values()) {
+      if (item.topicId === input.topicId && item.sortOrder > maxOrder) {
+        maxOrder = item.sortOrder;
+      }
+    }
+    const record: MemoryProcedureVideo = {
+      id,
+      topicId: input.topicId,
+      title,
+      sourceType: 'upload',
+      externalUrl: null,
+      mimeType: input.mimeType,
+      fileSize,
+      videoData: Buffer.from(input.videoData),
+      sortOrder: maxOrder + 1,
+      createdAt: now,
+      updatedAt: now,
+    };
+    memoryProcedureVideos.set(id, record);
+    return {
+      id: record.id,
+      topicId: record.topicId,
+      title: record.title,
+      sourceType: record.sourceType,
+      externalUrl: null,
+      videoUrl: buildProcedureVideoUrl(record.id, record.updatedAt),
+      mimeType: record.mimeType,
+      fileSize: record.fileSize,
+      sortOrder: record.sortOrder,
+      createdAt: record.createdAt,
+      updatedAt: record.updatedAt,
+    };
+  }
+
+  const orderRes = await execute<{ next_order: number }>(
+    `SELECT COALESCE(MAX(sort_order), -1) + 1 AS next_order
+     FROM procedure_videos WHERE topic_id = $1`,
+    [input.topicId],
+  );
+  const sortOrder = Number(orderRes.rows[0]?.next_order ?? 0);
+
+  const { rows } = await execute<DbProcedureVideoRow>(
+    `INSERT INTO procedure_videos
+       (id, topic_id, title, source_type, external_url, mime_type, file_size, video_data, sort_order, created_at, updated_at)
+     VALUES ($1, $2, $3, 'upload', NULL, $4, $5, $6, $7, $8, $9)
+     RETURNING id, topic_id, title, source_type, external_url, mime_type, file_size, sort_order, created_at, updated_at`,
+    [
+      id,
+      input.topicId,
+      title,
+      input.mimeType,
+      fileSize,
+      input.videoData,
+      sortOrder,
+      now,
+      now,
+    ],
+  );
+  return mapProcedureVideoRow(rows[0]);
+}
+
+export async function insertProcedureExternalVideo(input: {
+  topicId: ProcedureTopicId;
+  title?: string;
+  externalUrl: string;
+}): Promise<ProcedureVideo> {
+  const id = `vid_${crypto.randomUUID().replace(/-/g, '')}`;
+  const now = new Date().toISOString();
+  const title = (input.title ?? '').trim().slice(0, 140);
+
+  if (!isDatabaseConfigured()) {
+    let maxOrder = -1;
+    for (const item of memoryProcedureVideos.values()) {
+      if (item.topicId === input.topicId && item.sortOrder > maxOrder) {
+        maxOrder = item.sortOrder;
+      }
+    }
+    const record: MemoryProcedureVideo = {
+      id,
+      topicId: input.topicId,
+      title,
+      sourceType: 'external_url',
+      externalUrl: input.externalUrl,
+      mimeType: null,
+      fileSize: 0,
+      videoData: null,
+      sortOrder: maxOrder + 1,
+      createdAt: now,
+      updatedAt: now,
+    };
+    memoryProcedureVideos.set(id, record);
+    return {
+      id: record.id,
+      topicId: record.topicId,
+      title: record.title,
+      sourceType: record.sourceType,
+      externalUrl: record.externalUrl,
+      videoUrl: null,
+      mimeType: null,
+      fileSize: 0,
+      sortOrder: record.sortOrder,
+      createdAt: record.createdAt,
+      updatedAt: record.updatedAt,
+    };
+  }
+
+  const orderRes = await execute<{ next_order: number }>(
+    `SELECT COALESCE(MAX(sort_order), -1) + 1 AS next_order
+     FROM procedure_videos WHERE topic_id = $1`,
+    [input.topicId],
+  );
+  const sortOrder = Number(orderRes.rows[0]?.next_order ?? 0);
+
+  const { rows } = await execute<DbProcedureVideoRow>(
+    `INSERT INTO procedure_videos
+       (id, topic_id, title, source_type, external_url, mime_type, file_size, video_data, sort_order, created_at, updated_at)
+     VALUES ($1, $2, $3, 'external_url', $4, NULL, 0, NULL, $5, $6, $7)
+     RETURNING id, topic_id, title, source_type, external_url, mime_type, file_size, sort_order, created_at, updated_at`,
+    [id, input.topicId, title, input.externalUrl, sortOrder, now, now],
+  );
+  return mapProcedureVideoRow(rows[0]);
+}
+
+export async function replaceProcedureVideoFile(
+  id: string,
+  input: { mimeType: StudioVideoMimeType; videoData: Buffer; title?: string },
+): Promise<ProcedureVideo | null> {
+  const now = new Date().toISOString();
+  const fileSize = input.videoData.byteLength;
+  const hasTitle = typeof input.title === 'string';
+  const normalizedTitle = hasTitle ? input.title!.trim().slice(0, 140) : '';
+
+  if (!isDatabaseConfigured()) {
+    const existing = memoryProcedureVideos.get(id);
+    if (!existing) return null;
+    existing.sourceType = 'upload';
+    existing.externalUrl = null;
+    existing.mimeType = input.mimeType;
+    existing.fileSize = fileSize;
+    existing.videoData = Buffer.from(input.videoData);
+    if (hasTitle) existing.title = normalizedTitle;
+    existing.updatedAt = now;
+    return {
+      id: existing.id,
+      topicId: existing.topicId,
+      title: existing.title,
+      sourceType: 'upload',
+      externalUrl: null,
+      videoUrl: buildProcedureVideoUrl(existing.id, existing.updatedAt),
+      mimeType: existing.mimeType,
+      fileSize: existing.fileSize,
+      sortOrder: existing.sortOrder,
+      createdAt: existing.createdAt,
+      updatedAt: existing.updatedAt,
+    };
+  }
+
+  const { rows } = hasTitle
+    ? await execute<DbProcedureVideoRow>(
+        `UPDATE procedure_videos
+         SET source_type = 'upload', external_url = NULL, mime_type = $1, file_size = $2, video_data = $3, title = $4, updated_at = $5
+         WHERE id = $6
+         RETURNING id, topic_id, title, source_type, external_url, mime_type, file_size, sort_order, created_at, updated_at`,
+        [input.mimeType, fileSize, input.videoData, normalizedTitle, now, id],
+      )
+    : await execute<DbProcedureVideoRow>(
+        `UPDATE procedure_videos
+         SET source_type = 'upload', external_url = NULL, mime_type = $1, file_size = $2, video_data = $3, updated_at = $4
+         WHERE id = $5
+         RETURNING id, topic_id, title, source_type, external_url, mime_type, file_size, sort_order, created_at, updated_at`,
+        [input.mimeType, fileSize, input.videoData, now, id],
+      );
+  return rows[0] ? mapProcedureVideoRow(rows[0]) : null;
+}
+
+export async function updateProcedureVideoMeta(
+  id: string,
+  input: { title?: string; externalUrl?: string },
+): Promise<ProcedureVideo | null> {
+  const now = new Date().toISOString();
+
+  if (!isDatabaseConfigured()) {
+    const existing = memoryProcedureVideos.get(id);
+    if (!existing) return null;
+    if (typeof input.title === 'string') {
+      existing.title = input.title.trim().slice(0, 140);
+    }
+    if (typeof input.externalUrl === 'string') {
+      existing.sourceType = 'external_url';
+      existing.externalUrl = input.externalUrl;
+      existing.mimeType = null;
+      existing.fileSize = 0;
+      existing.videoData = null;
+    }
+    existing.updatedAt = now;
+    return {
+      id: existing.id,
+      topicId: existing.topicId,
+      title: existing.title,
+      sourceType: existing.sourceType,
+      externalUrl: existing.externalUrl,
+      videoUrl:
+        existing.sourceType === 'upload'
+          ? buildProcedureVideoUrl(existing.id, existing.updatedAt)
+          : null,
+      mimeType: existing.mimeType,
+      fileSize: existing.fileSize,
+      sortOrder: existing.sortOrder,
+      createdAt: existing.createdAt,
+      updatedAt: existing.updatedAt,
+    };
+  }
+
+  const currentRes = await execute<DbProcedureVideoRow>(
+    `SELECT id, topic_id, title, source_type, external_url, mime_type, file_size, sort_order, created_at, updated_at
+     FROM procedure_videos WHERE id = $1`,
+    [id],
+  );
+  const current = currentRes.rows[0];
+  if (!current) return null;
+
+  const nextTitle =
+    typeof input.title === 'string'
+      ? input.title.trim().slice(0, 140)
+      : current.title;
+
+  if (typeof input.externalUrl === 'string') {
+    const { rows } = await execute<DbProcedureVideoRow>(
+      `UPDATE procedure_videos
+       SET title = $1, source_type = 'external_url', external_url = $2, mime_type = NULL, file_size = 0, video_data = NULL, updated_at = $3
+       WHERE id = $4
+       RETURNING id, topic_id, title, source_type, external_url, mime_type, file_size, sort_order, created_at, updated_at`,
+      [nextTitle, input.externalUrl, now, id],
+    );
+    return rows[0] ? mapProcedureVideoRow(rows[0]) : null;
+  }
+
+  const { rows } = await execute<DbProcedureVideoRow>(
+    `UPDATE procedure_videos
+     SET title = $1, updated_at = $2
+     WHERE id = $3
+     RETURNING id, topic_id, title, source_type, external_url, mime_type, file_size, sort_order, created_at, updated_at`,
+    [nextTitle, now, id],
+  );
+  return rows[0] ? mapProcedureVideoRow(rows[0]) : null;
+}
+
+export async function getProcedureVideoBinary(id: string): Promise<{
+  id: string;
+  mimeType: StudioVideoMimeType;
+  videoData: Buffer;
+  updatedAt: string;
+} | null> {
+  if (!isDatabaseConfigured()) {
+    const found = memoryProcedureVideos.get(id);
+    if (!found || found.sourceType !== 'upload' || !found.videoData || !found.mimeType) {
+      return null;
+    }
+    return {
+      id: found.id,
+      mimeType: found.mimeType,
+      videoData: found.videoData,
+      updatedAt: found.updatedAt,
+    };
+  }
+
+  const { rows } = await execute<DbProcedureVideoBinaryRow>(
+    `SELECT id, mime_type, video_data, updated_at
+     FROM procedure_videos
+     WHERE id = $1 AND source_type = 'upload' AND video_data IS NOT NULL`,
+    [id],
+  );
+  const row = rows[0];
+  if (!row || !row.video_data || !row.mime_type) return null;
+  return {
+    id: row.id,
+    mimeType: row.mime_type,
+    videoData: Buffer.isBuffer(row.video_data)
+      ? row.video_data
+      : Buffer.from(row.video_data),
+    updatedAt: row.updated_at,
+  };
+}
+
+export async function deleteProcedureVideo(id: string): Promise<boolean> {
+  if (!isDatabaseConfigured()) {
+    return memoryProcedureVideos.delete(id);
+  }
+  const res = await execute('DELETE FROM procedure_videos WHERE id = $1', [id]);
+  return (res.rowCount ?? 0) > 0;
+}
+
+// ============================================================================
+// MAIS CÍLIOS — COMBOS
+// ============================================================================
+
+interface DbStudioComboRow extends QueryResultRow {
+  id: string;
+  title: string;
+  description: string;
+  price: string | number;
+  active: number;
+  mime_type: WorkCatalogMimeType | null;
+  file_size: number;
+  sort_order: number;
+  created_at: string;
+  updated_at: string;
+}
+
+function buildComboImageUrl(id: string, updatedAt: string): string {
+  return `/api/mais-cilios/combos/${encodeURIComponent(id)}/image?v=${encodeURIComponent(updatedAt)}`;
+}
+
+function mapStudioComboRow(row: DbStudioComboRow): StudioCombo {
+  const hasImage = Boolean(row.mime_type && Number(row.file_size) > 0);
+  return {
+    id: row.id,
+    title: row.title,
+    description: row.description ?? '',
+    price: Number(row.price),
+    active: Number(row.active) === 1,
+    hasImage,
+    imageUrl: hasImage ? buildComboImageUrl(row.id, row.updated_at) : null,
+    mimeType: row.mime_type ?? null,
+    sortOrder: Number(row.sort_order),
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+export async function listStudioCombos(options?: {
+  onlyActive?: boolean;
+}): Promise<StudioCombo[]> {
+  if (!isDatabaseConfigured()) {
+    return Array.from(memoryStudioCombos.values())
+      .filter((item) => !options?.onlyActive || item.active)
+      .sort(
+        (a, b) =>
+          a.sortOrder - b.sortOrder || a.createdAt.localeCompare(b.createdAt),
+      )
+      .map((item) => {
+        const hasImage = Boolean(item.imageData && item.mimeType);
+        return {
+          id: item.id,
+          title: item.title,
+          description: item.description,
+          price: item.price,
+          active: item.active,
+          hasImage,
+          imageUrl: hasImage
+            ? buildComboImageUrl(item.id, item.updatedAt)
+            : null,
+          mimeType: item.mimeType,
+          sortOrder: item.sortOrder,
+          createdAt: item.createdAt,
+          updatedAt: item.updatedAt,
+        };
+      });
+  }
+
+  const { rows } = options?.onlyActive
+    ? await execute<DbStudioComboRow>(
+        `SELECT id, title, description, price, active, mime_type, file_size, sort_order, created_at, updated_at
+         FROM studio_combos
+         WHERE active = 1
+         ORDER BY sort_order ASC, created_at ASC`,
+      )
+    : await execute<DbStudioComboRow>(
+        `SELECT id, title, description, price, active, mime_type, file_size, sort_order, created_at, updated_at
+         FROM studio_combos
+         ORDER BY sort_order ASC, created_at ASC`,
+      );
+  return rows.map(mapStudioComboRow);
+}
+
+export async function insertStudioCombo(input: {
+  title: string;
+  description: string;
+  price: number;
+  active?: boolean;
+}): Promise<StudioCombo> {
+  const id = `cmb_${crypto.randomUUID().replace(/-/g, '')}`;
+  const now = new Date().toISOString();
+  const title = input.title.trim().slice(0, 140);
+  const description = input.description.trim().slice(0, 2000);
+  const price = Math.max(0, Math.round(input.price * 100) / 100);
+  const active = input.active !== false;
+
+  if (!isDatabaseConfigured()) {
+    let maxOrder = -1;
+    for (const item of memoryStudioCombos.values()) {
+      if (item.sortOrder > maxOrder) maxOrder = item.sortOrder;
+    }
+    const record: MemoryStudioCombo = {
+      id,
+      title,
+      description,
+      price,
+      active,
+      mimeType: null,
+      fileSize: 0,
+      imageData: null,
+      sortOrder: maxOrder + 1,
+      createdAt: now,
+      updatedAt: now,
+    };
+    memoryStudioCombos.set(id, record);
+    return {
+      id,
+      title,
+      description,
+      price,
+      active,
+      hasImage: false,
+      imageUrl: null,
+      mimeType: null,
+      sortOrder: record.sortOrder,
+      createdAt: now,
+      updatedAt: now,
+    };
+  }
+
+  const orderRes = await execute<{ next_order: number }>(
+    `SELECT COALESCE(MAX(sort_order), -1) + 1 AS next_order FROM studio_combos`,
+  );
+  const sortOrder = Number(orderRes.rows[0]?.next_order ?? 0);
+
+  const { rows } = await execute<DbStudioComboRow>(
+    `INSERT INTO studio_combos
+       (id, title, description, price, active, mime_type, file_size, image_data, sort_order, created_at, updated_at)
+     VALUES ($1, $2, $3, $4, $5, NULL, 0, NULL, $6, $7, $8)
+     RETURNING id, title, description, price, active, mime_type, file_size, sort_order, created_at, updated_at`,
+    [id, title, description, price, active ? 1 : 0, sortOrder, now, now],
+  );
+  return mapStudioComboRow(rows[0]);
+}
+
+export async function updateStudioCombo(
+  id: string,
+  input: {
+    title?: string;
+    description?: string;
+    price?: number;
+    active?: boolean;
+  },
+): Promise<StudioCombo | null> {
+  const now = new Date().toISOString();
+
+  if (!isDatabaseConfigured()) {
+    const existing = memoryStudioCombos.get(id);
+    if (!existing) return null;
+    if (typeof input.title === 'string') {
+      existing.title = input.title.trim().slice(0, 140);
+    }
+    if (typeof input.description === 'string') {
+      existing.description = input.description.trim().slice(0, 2000);
+    }
+    if (typeof input.price === 'number' && Number.isFinite(input.price)) {
+      existing.price = Math.max(0, Math.round(input.price * 100) / 100);
+    }
+    if (typeof input.active === 'boolean') {
+      existing.active = input.active;
+    }
+    existing.updatedAt = now;
+    const hasImage = Boolean(existing.imageData && existing.mimeType);
+    return {
+      id: existing.id,
+      title: existing.title,
+      description: existing.description,
+      price: existing.price,
+      active: existing.active,
+      hasImage,
+      imageUrl: hasImage
+        ? buildComboImageUrl(existing.id, existing.updatedAt)
+        : null,
+      mimeType: existing.mimeType,
+      sortOrder: existing.sortOrder,
+      createdAt: existing.createdAt,
+      updatedAt: existing.updatedAt,
+    };
+  }
+
+  const currentRes = await execute<DbStudioComboRow>(
+    `SELECT id, title, description, price, active, mime_type, file_size, sort_order, created_at, updated_at
+     FROM studio_combos WHERE id = $1`,
+    [id],
+  );
+  const current = currentRes.rows[0];
+  if (!current) return null;
+
+  const title =
+    typeof input.title === 'string'
+      ? input.title.trim().slice(0, 140)
+      : current.title;
+  const description =
+    typeof input.description === 'string'
+      ? input.description.trim().slice(0, 2000)
+      : current.description;
+  const price =
+    typeof input.price === 'number' && Number.isFinite(input.price)
+      ? Math.max(0, Math.round(input.price * 100) / 100)
+      : Number(current.price);
+  const active =
+    typeof input.active === 'boolean'
+      ? input.active
+        ? 1
+        : 0
+      : Number(current.active);
+
+  const { rows } = await execute<DbStudioComboRow>(
+    `UPDATE studio_combos
+     SET title = $1, description = $2, price = $3, active = $4, updated_at = $5
+     WHERE id = $6
+     RETURNING id, title, description, price, active, mime_type, file_size, sort_order, created_at, updated_at`,
+    [title, description, price, active, now, id],
+  );
+  return rows[0] ? mapStudioComboRow(rows[0]) : null;
+}
+
+export async function setStudioComboImage(
+  id: string,
+  input: { mimeType: WorkCatalogMimeType; imageData: Buffer } | null,
+): Promise<StudioCombo | null> {
+  const now = new Date().toISOString();
+
+  if (!isDatabaseConfigured()) {
+    const existing = memoryStudioCombos.get(id);
+    if (!existing) return null;
+    if (input === null) {
+      existing.mimeType = null;
+      existing.fileSize = 0;
+      existing.imageData = null;
+    } else {
+      existing.mimeType = input.mimeType;
+      existing.fileSize = input.imageData.byteLength;
+      existing.imageData = Buffer.from(input.imageData);
+    }
+    existing.updatedAt = now;
+    const hasImage = Boolean(existing.imageData && existing.mimeType);
+    return {
+      id: existing.id,
+      title: existing.title,
+      description: existing.description,
+      price: existing.price,
+      active: existing.active,
+      hasImage,
+      imageUrl: hasImage
+        ? buildComboImageUrl(existing.id, existing.updatedAt)
+        : null,
+      mimeType: existing.mimeType,
+      sortOrder: existing.sortOrder,
+      createdAt: existing.createdAt,
+      updatedAt: existing.updatedAt,
+    };
+  }
+
+  const { rows } =
+    input === null
+      ? await execute<DbStudioComboRow>(
+          `UPDATE studio_combos
+           SET mime_type = NULL, file_size = 0, image_data = NULL, updated_at = $1
+           WHERE id = $2
+           RETURNING id, title, description, price, active, mime_type, file_size, sort_order, created_at, updated_at`,
+          [now, id],
+        )
+      : await execute<DbStudioComboRow>(
+          `UPDATE studio_combos
+           SET mime_type = $1, file_size = $2, image_data = $3, updated_at = $4
+           WHERE id = $5
+           RETURNING id, title, description, price, active, mime_type, file_size, sort_order, created_at, updated_at`,
+          [input.mimeType, input.imageData.byteLength, input.imageData, now, id],
+        );
+  return rows[0] ? mapStudioComboRow(rows[0]) : null;
+}
+
+export async function getStudioComboImageBinary(id: string): Promise<{
+  id: string;
+  mimeType: WorkCatalogMimeType;
+  imageData: Buffer;
+  updatedAt: string;
+} | null> {
+  if (!isDatabaseConfigured()) {
+    const found = memoryStudioCombos.get(id);
+    if (!found || !found.imageData || !found.mimeType) return null;
+    return {
+      id: found.id,
+      mimeType: found.mimeType,
+      imageData: found.imageData,
+      updatedAt: found.updatedAt,
+    };
+  }
+
+  const { rows } = await execute<DbWorkCatalogPhotoBinaryRow>(
+    `SELECT id, mime_type, image_data, updated_at
+     FROM studio_combos
+     WHERE id = $1 AND image_data IS NOT NULL`,
+    [id],
+  );
+  const row = rows[0];
+  if (!row || !row.image_data || !row.mime_type) return null;
+  return {
+    id: row.id,
+    mimeType: row.mime_type,
+    imageData: Buffer.isBuffer(row.image_data)
+      ? row.image_data
+      : Buffer.from(row.image_data),
+    updatedAt: row.updated_at,
+  };
+}
+
+export async function deleteStudioCombo(id: string): Promise<boolean> {
+  if (!isDatabaseConfigured()) {
+    return memoryStudioCombos.delete(id);
+  }
+  const res = await execute('DELETE FROM studio_combos WHERE id = $1', [id]);
+  return (res.rowCount ?? 0) > 0;
+}
 

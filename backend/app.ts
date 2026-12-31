@@ -25,6 +25,9 @@ import {
   getServiceCategoriesForProfessional,
   getServicesCatalog,
   isValidHHMMTime,
+  isWorkCatalogCategoryId,
+  isLashCatalogModelId,
+  isProcedureTopicId,
   normalizeWhatsAppDigits,
 } from '../shared/catalog.ts';
 import type {
@@ -44,6 +47,8 @@ import type {
   PanelClientSummary,
   PayoutStatus,
   ReturnRequestStatus,
+  StudioVideoMimeType,
+  WorkCatalogMimeType,
 } from '../shared/panelTypes.ts';
 import {
   approveReturnRequest,
@@ -87,6 +92,31 @@ import {
   updateUserPassword,
   upsertCommissionPayoutStatus,
   verifyPassword,
+  deleteWorkCatalogPhoto,
+  getWorkCatalogPhotoBinary,
+  insertWorkCatalogPhoto,
+  listWorkCatalogPhotos,
+  replaceWorkCatalogPhotoImage,
+  deleteLashCatalogPhoto,
+  getLashCatalogPhotoBinary,
+  insertLashCatalogPhoto,
+  listLashCatalogPhotos,
+  replaceLashCatalogPhotoImage,
+  updateLashCatalogPhotoMeta,
+  deleteProcedureVideo,
+  getProcedureVideoBinary,
+  insertProcedureExternalVideo,
+  insertProcedureUploadedVideo,
+  listProcedureGuides,
+  replaceProcedureVideoFile,
+  updateProcedureGuide,
+  updateProcedureVideoMeta,
+  deleteStudioCombo,
+  getStudioComboImageBinary,
+  insertStudioCombo,
+  listStudioCombos,
+  setStudioComboImage,
+  updateStudioCombo,
 } from './db.ts';
 import { subscribeNotificationStream } from './notificationsBus.ts';
 import {
@@ -2980,6 +3010,974 @@ export function createApiApp() {
         notification,
         activeSubscriptionsCount: subscriptions.length,
       });
+    }),
+  );
+
+  // ==========================================================================
+  // CATÁLOGO DE TRABALHOS (FOTOS REAIS)
+  // ==========================================================================
+
+  const MAX_CATALOG_IMAGE_BYTES = 4 * 1024 * 1024;
+  const CATALOG_IMAGE_CONTENT_TYPES = [
+    'image/jpeg',
+    'image/png',
+    'image/webp',
+  ];
+
+  function detectAllowedImageMime(buf: Buffer): WorkCatalogMimeType | null {
+    if (buf.byteLength < 12) return null;
+    // JPEG: FF D8 FF
+    if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) {
+      return 'image/jpeg';
+    }
+    // PNG: 89 50 4E 47 0D 0A 1A 0A
+    if (
+      buf[0] === 0x89 &&
+      buf[1] === 0x50 &&
+      buf[2] === 0x4e &&
+      buf[3] === 0x47 &&
+      buf[4] === 0x0d &&
+      buf[5] === 0x0a &&
+      buf[6] === 0x1a &&
+      buf[7] === 0x0a
+    ) {
+      return 'image/png';
+    }
+    // WebP: RIFF....WEBP
+    if (
+      buf[0] === 0x52 &&
+      buf[1] === 0x49 &&
+      buf[2] === 0x46 &&
+      buf[3] === 0x46 &&
+      buf[8] === 0x57 &&
+      buf[9] === 0x45 &&
+      buf[10] === 0x42 &&
+      buf[11] === 0x50
+    ) {
+      return 'image/webp';
+    }
+    return null;
+  }
+
+  function verifyCookieOrigin(req: Request, res: Response): boolean {
+    const hasBearer = Boolean(
+      req.headers.authorization &&
+        req.headers.authorization.startsWith('Bearer '),
+    );
+    if (hasBearer) return true;
+    const originHeader = req.headers.origin;
+    if (!originHeader || typeof originHeader !== 'string') {
+      return true;
+    }
+    try {
+      const originHost = new URL(originHeader).host.toLowerCase();
+      const expectedHost = String(
+        req.headers['x-forwarded-host'] || req.headers.host || '',
+      )
+        .split(',')[0]
+        .trim()
+        .toLowerCase();
+      if (expectedHost && originHost !== expectedHost) {
+        res.status(403).json({ error: 'Origem da requisição não permitida.' });
+        return false;
+      }
+      return true;
+    } catch {
+      res.status(403).json({ error: 'Origem da requisição inválida.' });
+      return false;
+    }
+  }
+
+  const catalogRawImageParser = express.raw({
+    type: CATALOG_IMAGE_CONTENT_TYPES,
+    limit: MAX_CATALOG_IMAGE_BYTES,
+  });
+
+  app.get(
+    '/api/catalog/photos',
+    asyncHandler(async (req: Request, res: Response) => {
+      await initializeDatabase();
+      const rawCategory = req.query.category;
+      if (rawCategory !== undefined && rawCategory !== '' && rawCategory !== 'all') {
+        if (!isWorkCatalogCategoryId(rawCategory)) {
+          res.status(400).json({ error: 'Categoria do catálogo inválida.' });
+          return;
+        }
+        const photos = await listWorkCatalogPhotos(rawCategory);
+        res.json({ photos });
+        return;
+      }
+      const photos = await listWorkCatalogPhotos();
+      res.json({ photos });
+    }),
+  );
+
+  app.get(
+    '/api/catalog/photos/:id/image',
+    asyncHandler(async (req: Request, res: Response) => {
+      await initializeDatabase();
+      const id = String(req.params.id || '').trim();
+      if (!id || !/^cat_[a-f0-9]{16,64}$/i.test(id)) {
+        res.status(404).json({ error: 'Foto não encontrada.' });
+        return;
+      }
+      const photo = await getWorkCatalogPhotoBinary(id);
+      if (!photo) {
+        res.status(404).json({ error: 'Foto não encontrada.' });
+        return;
+      }
+      const etag = `"${photo.id}-${photo.updatedAt}"`;
+      res.setHeader('Content-Type', photo.mimeType);
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Cache-Control', 'public, max-age=86400');
+      res.setHeader('ETag', etag);
+      if (req.headers['if-none-match'] === etag) {
+        res.status(304).end();
+        return;
+      }
+      res.send(photo.imageData);
+    }),
+  );
+
+  app.post(
+    '/api/admin/catalog/photos',
+    requireAdmin,
+    (req: Request, res: Response, next: NextFunction) => {
+      if (!verifyCookieOrigin(req, res)) return;
+      catalogRawImageParser(req, res, next);
+    },
+    asyncHandler(async (req: Request, res: Response) => {
+      await initializeDatabase();
+      const category = req.query.category;
+      if (!isWorkCatalogCategoryId(category)) {
+        res.status(400).json({
+          error: 'Selecione uma categoria válida para adicionar a foto.',
+        });
+        return;
+      }
+      if (!Buffer.isBuffer(req.body) || req.body.byteLength === 0) {
+        res.status(400).json({
+          error: 'Envie uma imagem válida nos formatos JPG, PNG ou WebP.',
+        });
+        return;
+      }
+      if (req.body.byteLength > MAX_CATALOG_IMAGE_BYTES) {
+        res.status(413).json({
+          error: 'A imagem excede o limite máximo de 4 MB.',
+        });
+        return;
+      }
+      const detectedMime = detectAllowedImageMime(req.body);
+      if (!detectedMime) {
+        res.status(400).json({
+          error: 'Formato de arquivo não suportado. Envie apenas JPG, PNG ou WebP.',
+        });
+        return;
+      }
+      const rawCaption =
+        typeof req.query.caption === 'string' ? req.query.caption : '';
+      const photo = await insertWorkCatalogPhoto({
+        category,
+        caption: rawCaption,
+        mimeType: detectedMime,
+        imageData: req.body,
+      });
+      res.status(201).json({ photo });
+    }),
+  );
+
+  app.put(
+    '/api/admin/catalog/photos/:id',
+    requireAdmin,
+    (req: Request, res: Response, next: NextFunction) => {
+      if (!verifyCookieOrigin(req, res)) return;
+      catalogRawImageParser(req, res, next);
+    },
+    asyncHandler(async (req: Request, res: Response) => {
+      await initializeDatabase();
+      const id = String(req.params.id || '').trim();
+      if (!id || !/^cat_[a-f0-9]{16,64}$/i.test(id)) {
+        res.status(404).json({ error: 'Foto não encontrada.' });
+        return;
+      }
+      if (!Buffer.isBuffer(req.body) || req.body.byteLength === 0) {
+        res.status(400).json({
+          error: 'Envie uma imagem válida nos formatos JPG, PNG ou WebP.',
+        });
+        return;
+      }
+      if (req.body.byteLength > MAX_CATALOG_IMAGE_BYTES) {
+        res.status(413).json({
+          error: 'A imagem excede o limite máximo de 4 MB.',
+        });
+        return;
+      }
+      const detectedMime = detectAllowedImageMime(req.body);
+      if (!detectedMime) {
+        res.status(400).json({
+          error: 'Formato de arquivo não suportado. Envie apenas JPG, PNG ou WebP.',
+        });
+        return;
+      }
+      const caption =
+        typeof req.query.caption === 'string' ? req.query.caption : undefined;
+      const photo = await replaceWorkCatalogPhotoImage(id, {
+        mimeType: detectedMime,
+        imageData: req.body,
+        caption,
+      });
+      if (!photo) {
+        res.status(404).json({ error: 'Foto não encontrada para substituição.' });
+        return;
+      }
+      res.json({ photo });
+    }),
+  );
+
+  app.delete(
+    '/api/admin/catalog/photos/:id',
+    requireAdmin,
+    asyncHandler(async (req: Request, res: Response) => {
+      if (!verifyCookieOrigin(req, res)) return;
+      await initializeDatabase();
+      const id = String(req.params.id || '').trim();
+      if (!id || !/^cat_[a-f0-9]{16,64}$/i.test(id)) {
+        res.status(404).json({ error: 'Foto não encontrada.' });
+        return;
+      }
+      const deleted = await deleteWorkCatalogPhoto(id);
+      if (!deleted) {
+        res.status(404).json({ error: 'Foto não encontrada.' });
+        return;
+      }
+      res.json({ ok: true });
+    }),
+  );
+
+  // ==========================================================================
+  // NOVA PÁGINA MAIS CÍLIOS (CATÁLOGO, PROCEDIMENTO, VÍDEOS E COMBOS)
+  // ==========================================================================
+
+  const MAX_STUDIO_VIDEO_BYTES = 25 * 1024 * 1024;
+  const STUDIO_VIDEO_CONTENT_TYPES = [
+    'video/mp4',
+    'video/webm',
+    'video/quicktime',
+  ];
+
+  function detectAllowedVideoMime(buf: Buffer): StudioVideoMimeType | null {
+    if (buf.byteLength < 12) return null;
+    // WebM / Matroska EBML header: 1A 45 DF A3
+    if (
+      buf[0] === 0x1a &&
+      buf[1] === 0x45 &&
+      buf[2] === 0xdf &&
+      buf[3] === 0xa3
+    ) {
+      return 'video/webm';
+    }
+    // MP4 / MOV ISO BMFF: 'ftyp' at bytes 4..7
+    const ftyp = buf.subarray(4, 8).toString('ascii');
+    if (ftyp === 'ftyp') {
+      const majorBrand = buf.subarray(8, 12).toString('ascii').toLowerCase();
+      if (majorBrand === 'qt  ') {
+        return 'video/quicktime';
+      }
+      return 'video/mp4';
+    }
+    return null;
+  }
+
+  function sanitizeExternalVideoUrl(raw: unknown): string | null {
+    if (typeof raw !== 'string') return null;
+    const trimmed = raw.trim();
+    if (!trimmed || trimmed.length > 500) return null;
+    try {
+      const parsed = new URL(trimmed);
+      if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+        return null;
+      }
+      return parsed.toString();
+    } catch {
+      return null;
+    }
+  }
+
+  const rawVideoParser = express.raw({
+    type: STUDIO_VIDEO_CONTENT_TYPES,
+    limit: MAX_STUDIO_VIDEO_BYTES,
+  });
+
+  // --- 1. Catálogo de Cílios (6 modelos) ---
+  app.get(
+    '/api/mais-cilios/lash-photos',
+    asyncHandler(async (req: Request, res: Response) => {
+      await initializeDatabase();
+      const rawModel = req.query.model;
+      if (rawModel !== undefined && rawModel !== '' && rawModel !== 'all') {
+        if (!isLashCatalogModelId(rawModel)) {
+          res.status(400).json({ error: 'Modelo de cílios inválido.' });
+          return;
+        }
+        const photos = await listLashCatalogPhotos(rawModel);
+        res.json({ photos });
+        return;
+      }
+      const photos = await listLashCatalogPhotos();
+      res.json({ photos });
+    }),
+  );
+
+  app.get(
+    '/api/mais-cilios/lash-photos/:id/image',
+    asyncHandler(async (req: Request, res: Response) => {
+      await initializeDatabase();
+      const id = String(req.params.id || '').trim();
+      if (!id || !/^lash_[a-f0-9]{16,64}$/i.test(id)) {
+        res.status(404).json({ error: 'Foto não encontrada.' });
+        return;
+      }
+      const photo = await getLashCatalogPhotoBinary(id);
+      if (!photo) {
+        res.status(404).json({ error: 'Foto não encontrada.' });
+        return;
+      }
+      const etag = `"${photo.id}-${photo.updatedAt}"`;
+      res.setHeader('Content-Type', photo.mimeType);
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Cache-Control', 'public, max-age=86400');
+      res.setHeader('ETag', etag);
+      if (req.headers['if-none-match'] === etag) {
+        res.status(304).end();
+        return;
+      }
+      res.send(photo.imageData);
+    }),
+  );
+
+  app.post(
+    '/api/admin/mais-cilios/lash-photos',
+    requireAdmin,
+    (req: Request, res: Response, next: NextFunction) => {
+      if (!verifyCookieOrigin(req, res)) return;
+      catalogRawImageParser(req, res, next);
+    },
+    asyncHandler(async (req: Request, res: Response) => {
+      await initializeDatabase();
+      const model = req.query.model;
+      if (!isLashCatalogModelId(model)) {
+        res.status(400).json({ error: 'Selecione um modelo válido.' });
+        return;
+      }
+      if (!Buffer.isBuffer(req.body) || req.body.byteLength === 0) {
+        res.status(400).json({
+          error: 'Envie uma imagem válida nos formatos JPG, PNG ou WebP.',
+        });
+        return;
+      }
+      if (req.body.byteLength > MAX_CATALOG_IMAGE_BYTES) {
+        res.status(413).json({
+          error: 'A imagem excede o limite máximo de 4 MB.',
+        });
+        return;
+      }
+      const detectedMime = detectAllowedImageMime(req.body);
+      if (!detectedMime) {
+        res.status(400).json({
+          error: 'Formato não suportado. Envie apenas JPG, PNG ou WebP.',
+        });
+        return;
+      }
+      const rawCaption =
+        typeof req.query.caption === 'string' ? req.query.caption : '';
+      const photo = await insertLashCatalogPhoto({
+        model,
+        caption: rawCaption,
+        mimeType: detectedMime,
+        imageData: req.body,
+      });
+      res.status(201).json({ photo });
+    }),
+  );
+
+  app.patch(
+    '/api/admin/mais-cilios/lash-photos/:id',
+    requireAdmin,
+    asyncHandler(async (req: Request, res: Response) => {
+      if (!verifyCookieOrigin(req, res)) return;
+      await initializeDatabase();
+      const id = String(req.params.id || '').trim();
+      if (!id || !/^lash_[a-f0-9]{16,64}$/i.test(id)) {
+        res.status(404).json({ error: 'Foto não encontrada.' });
+        return;
+      }
+      const body = (req.body ?? {}) as { caption?: unknown; model?: unknown };
+      const caption =
+        typeof body.caption === 'string' ? body.caption : undefined;
+      let model: undefined | ReturnType<() => never> = undefined;
+      if (body.model !== undefined && !isLashCatalogModelId(body.model)) {
+        res.status(400).json({ error: 'Modelo de cílios inválido.' });
+        return;
+      }
+      const photo = await updateLashCatalogPhotoMeta(id, {
+        caption,
+        model: isLashCatalogModelId(body.model) ? body.model : model,
+      });
+      if (!photo) {
+        res.status(404).json({ error: 'Foto não encontrada.' });
+        return;
+      }
+      res.json({ photo });
+    }),
+  );
+
+  app.put(
+    '/api/admin/mais-cilios/lash-photos/:id/image',
+    requireAdmin,
+    (req: Request, res: Response, next: NextFunction) => {
+      if (!verifyCookieOrigin(req, res)) return;
+      catalogRawImageParser(req, res, next);
+    },
+    asyncHandler(async (req: Request, res: Response) => {
+      await initializeDatabase();
+      const id = String(req.params.id || '').trim();
+      if (!id || !/^lash_[a-f0-9]{16,64}$/i.test(id)) {
+        res.status(404).json({ error: 'Foto não encontrada.' });
+        return;
+      }
+      if (!Buffer.isBuffer(req.body) || req.body.byteLength === 0) {
+        res.status(400).json({
+          error: 'Envie uma imagem válida nos formatos JPG, PNG ou WebP.',
+        });
+        return;
+      }
+      if (req.body.byteLength > MAX_CATALOG_IMAGE_BYTES) {
+        res.status(413).json({ error: 'A imagem excede o limite de 4 MB.' });
+        return;
+      }
+      const detectedMime = detectAllowedImageMime(req.body);
+      if (!detectedMime) {
+        res.status(400).json({
+          error: 'Formato não suportado. Envie apenas JPG, PNG ou WebP.',
+        });
+        return;
+      }
+      const caption =
+        typeof req.query.caption === 'string' ? req.query.caption : undefined;
+      const photo = await replaceLashCatalogPhotoImage(id, {
+        mimeType: detectedMime,
+        imageData: req.body,
+        caption,
+      });
+      if (!photo) {
+        res.status(404).json({ error: 'Foto não encontrada.' });
+        return;
+      }
+      res.json({ photo });
+    }),
+  );
+
+  app.delete(
+    '/api/admin/mais-cilios/lash-photos/:id',
+    requireAdmin,
+    asyncHandler(async (req: Request, res: Response) => {
+      if (!verifyCookieOrigin(req, res)) return;
+      await initializeDatabase();
+      const id = String(req.params.id || '').trim();
+      if (!id || !/^lash_[a-f0-9]{16,64}$/i.test(id)) {
+        res.status(404).json({ error: 'Foto não encontrada.' });
+        return;
+      }
+      const deleted = await deleteLashCatalogPhoto(id);
+      if (!deleted) {
+        res.status(404).json({ error: 'Foto não encontrada.' });
+        return;
+      }
+      res.json({ ok: true });
+    }),
+  );
+
+  // --- 2. Conheça o Procedimento (textos e vídeos) ---
+  app.get(
+    '/api/mais-cilios/procedures',
+    asyncHandler(async (_req: Request, res: Response) => {
+      await initializeDatabase();
+      const guides = await listProcedureGuides();
+      res.json({ guides });
+    }),
+  );
+
+  app.get(
+    '/api/mais-cilios/videos/:id/stream',
+    asyncHandler(async (req: Request, res: Response) => {
+      await initializeDatabase();
+      const id = String(req.params.id || '').trim();
+      if (!id || !/^vid_[a-f0-9]{16,64}$/i.test(id)) {
+        res.status(404).json({ error: 'Vídeo não encontrado.' });
+        return;
+      }
+      const video = await getProcedureVideoBinary(id);
+      if (!video) {
+        res.status(404).json({ error: 'Vídeo não encontrado.' });
+        return;
+      }
+      const total = video.videoData.byteLength;
+      const rangeHeader = req.headers.range;
+      res.setHeader('Content-Type', video.mimeType);
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Accept-Ranges', 'bytes');
+      res.setHeader('Cache-Control', 'public, max-age=86400');
+
+      if (rangeHeader) {
+        const match = /^bytes=(\d*)-(\d*)$/.exec(rangeHeader);
+        if (!match) {
+          res.status(416).setHeader('Content-Range', `bytes */${total}`).end();
+          return;
+        }
+        const start = match[1] ? Number.parseInt(match[1], 10) : 0;
+        const end = match[2] ? Number.parseInt(match[2], 10) : total - 1;
+        if (
+          !Number.isInteger(start) ||
+          !Number.isInteger(end) ||
+          start < 0 ||
+          end >= total ||
+          start > end
+        ) {
+          res.status(416).setHeader('Content-Range', `bytes */${total}`).end();
+          return;
+        }
+        const chunk = video.videoData.subarray(start, end + 1);
+        res.status(206);
+        res.setHeader('Content-Range', `bytes ${start}-${end}/${total}`);
+        res.setHeader('Content-Length', String(chunk.byteLength));
+        res.send(chunk);
+        return;
+      }
+
+      res.setHeader('Content-Length', String(total));
+      res.send(video.videoData);
+    }),
+  );
+
+  app.put(
+    '/api/admin/mais-cilios/procedures/:topicId',
+    requireAdmin,
+    asyncHandler(async (req: Request, res: Response) => {
+      if (!verifyCookieOrigin(req, res)) return;
+      await initializeDatabase();
+      const topicId = req.params.topicId;
+      if (!isProcedureTopicId(topicId)) {
+        res.status(400).json({ error: 'Conteúdo do procedimento inválido.' });
+        return;
+      }
+      const body = (req.body ?? {}) as { title?: unknown; bodyText?: unknown };
+      const title = typeof body.title === 'string' ? body.title.trim() : '';
+      const bodyText =
+        typeof body.bodyText === 'string' ? body.bodyText.trim() : '';
+      if (!title) {
+        res.status(400).json({ error: 'Informe um título para este conteúdo.' });
+        return;
+      }
+      const guide = await updateProcedureGuide(topicId, { title, bodyText });
+      res.json({ guide });
+    }),
+  );
+
+  app.post(
+    '/api/admin/mais-cilios/procedures/:topicId/videos/upload',
+    requireAdmin,
+    (req: Request, res: Response, next: NextFunction) => {
+      if (!verifyCookieOrigin(req, res)) return;
+      rawVideoParser(req, res, next);
+    },
+    asyncHandler(async (req: Request, res: Response) => {
+      await initializeDatabase();
+      const topicId = req.params.topicId;
+      if (!isProcedureTopicId(topicId)) {
+        res.status(400).json({ error: 'Conteúdo inválido.' });
+        return;
+      }
+      if (!Buffer.isBuffer(req.body) || req.body.byteLength === 0) {
+        res.status(400).json({
+          error: 'Envie um vídeo válido nos formatos MP4, WebM ou MOV.',
+        });
+        return;
+      }
+      if (req.body.byteLength > MAX_STUDIO_VIDEO_BYTES) {
+        res.status(413).json({
+          error: 'O vídeo excede o limite máximo de 25 MB.',
+        });
+        return;
+      }
+      const detectedMime = detectAllowedVideoMime(req.body);
+      if (!detectedMime) {
+        res.status(400).json({
+          error: 'Formato de vídeo inválido. Envie apenas MP4, WebM ou MOV.',
+        });
+        return;
+      }
+      const title =
+        typeof req.query.title === 'string' ? req.query.title : '';
+      const video = await insertProcedureUploadedVideo({
+        topicId,
+        title,
+        mimeType: detectedMime,
+        videoData: req.body,
+      });
+      res.status(201).json({ video });
+    }),
+  );
+
+  app.post(
+    '/api/admin/mais-cilios/procedures/:topicId/videos/link',
+    requireAdmin,
+    asyncHandler(async (req: Request, res: Response) => {
+      if (!verifyCookieOrigin(req, res)) return;
+      await initializeDatabase();
+      const topicId = req.params.topicId;
+      if (!isProcedureTopicId(topicId)) {
+        res.status(400).json({ error: 'Conteúdo inválido.' });
+        return;
+      }
+      const body = (req.body ?? {}) as {
+        title?: unknown;
+        externalUrl?: unknown;
+      };
+      const safeUrl = sanitizeExternalVideoUrl(body.externalUrl);
+      if (!safeUrl) {
+        res.status(400).json({
+          error: 'Informe um link de vídeo válido começando com https:// ou http://.',
+        });
+        return;
+      }
+      const title = typeof body.title === 'string' ? body.title : '';
+      const video = await insertProcedureExternalVideo({
+        topicId,
+        title,
+        externalUrl: safeUrl,
+      });
+      res.status(201).json({ video });
+    }),
+  );
+
+  app.put(
+    '/api/admin/mais-cilios/videos/:id/file',
+    requireAdmin,
+    (req: Request, res: Response, next: NextFunction) => {
+      if (!verifyCookieOrigin(req, res)) return;
+      rawVideoParser(req, res, next);
+    },
+    asyncHandler(async (req: Request, res: Response) => {
+      await initializeDatabase();
+      const id = String(req.params.id || '').trim();
+      if (!id || !/^vid_[a-f0-9]{16,64}$/i.test(id)) {
+        res.status(404).json({ error: 'Vídeo não encontrado.' });
+        return;
+      }
+      if (!Buffer.isBuffer(req.body) || req.body.byteLength === 0) {
+        res.status(400).json({
+          error: 'Envie um vídeo válido nos formatos MP4, WebM ou MOV.',
+        });
+        return;
+      }
+      if (req.body.byteLength > MAX_STUDIO_VIDEO_BYTES) {
+        res.status(413).json({
+          error: 'O vídeo excede o limite máximo de 25 MB.',
+        });
+        return;
+      }
+      const detectedMime = detectAllowedVideoMime(req.body);
+      if (!detectedMime) {
+        res.status(400).json({
+          error: 'Formato de vídeo inválido. Envie apenas MP4, WebM ou MOV.',
+        });
+        return;
+      }
+      const title =
+        typeof req.query.title === 'string' ? req.query.title : undefined;
+      const video = await replaceProcedureVideoFile(id, {
+        mimeType: detectedMime,
+        videoData: req.body,
+        title,
+      });
+      if (!video) {
+        res.status(404).json({ error: 'Vídeo não encontrado.' });
+        return;
+      }
+      res.json({ video });
+    }),
+  );
+
+  app.patch(
+    '/api/admin/mais-cilios/videos/:id',
+    requireAdmin,
+    asyncHandler(async (req: Request, res: Response) => {
+      if (!verifyCookieOrigin(req, res)) return;
+      await initializeDatabase();
+      const id = String(req.params.id || '').trim();
+      if (!id || !/^vid_[a-f0-9]{16,64}$/i.test(id)) {
+        res.status(404).json({ error: 'Vídeo não encontrado.' });
+        return;
+      }
+      const body = (req.body ?? {}) as {
+        title?: unknown;
+        externalUrl?: unknown;
+      };
+      let externalUrl: string | undefined;
+      if (body.externalUrl !== undefined) {
+        const safeUrl = sanitizeExternalVideoUrl(body.externalUrl);
+        if (!safeUrl) {
+          res.status(400).json({
+            error: 'Informe um link de vídeo válido começando com https:// ou http://.',
+          });
+          return;
+        }
+        externalUrl = safeUrl;
+      }
+      const title = typeof body.title === 'string' ? body.title : undefined;
+      const video = await updateProcedureVideoMeta(id, { title, externalUrl });
+      if (!video) {
+        res.status(404).json({ error: 'Vídeo não encontrado.' });
+        return;
+      }
+      res.json({ video });
+    }),
+  );
+
+  app.delete(
+    '/api/admin/mais-cilios/videos/:id',
+    requireAdmin,
+    asyncHandler(async (req: Request, res: Response) => {
+      if (!verifyCookieOrigin(req, res)) return;
+      await initializeDatabase();
+      const id = String(req.params.id || '').trim();
+      if (!id || !/^vid_[a-f0-9]{16,64}$/i.test(id)) {
+        res.status(404).json({ error: 'Vídeo não encontrado.' });
+        return;
+      }
+      const deleted = await deleteProcedureVideo(id);
+      if (!deleted) {
+        res.status(404).json({ error: 'Vídeo não encontrado.' });
+        return;
+      }
+      res.json({ ok: true });
+    }),
+  );
+
+  // --- 3. Combos ---
+  app.get(
+    '/api/mais-cilios/combos',
+    asyncHandler(async (_req: Request, res: Response) => {
+      await initializeDatabase();
+      const combos = await listStudioCombos({ onlyActive: true });
+      res.json({ combos });
+    }),
+  );
+
+  app.get(
+    '/api/mais-cilios/combos/:id/image',
+    asyncHandler(async (req: Request, res: Response) => {
+      await initializeDatabase();
+      const id = String(req.params.id || '').trim();
+      if (!id || !/^cmb_[a-f0-9]{16,64}$/i.test(id)) {
+        res.status(404).json({ error: 'Imagem do combo não encontrada.' });
+        return;
+      }
+      const image = await getStudioComboImageBinary(id);
+      if (!image) {
+        res.status(404).json({ error: 'Imagem do combo não encontrada.' });
+        return;
+      }
+      const etag = `"${image.id}-${image.updatedAt}"`;
+      res.setHeader('Content-Type', image.mimeType);
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Cache-Control', 'public, max-age=86400');
+      res.setHeader('ETag', etag);
+      if (req.headers['if-none-match'] === etag) {
+        res.status(304).end();
+        return;
+      }
+      res.send(image.imageData);
+    }),
+  );
+
+  app.get(
+    '/api/admin/mais-cilios/combos',
+    requireAdmin,
+    asyncHandler(async (_req: Request, res: Response) => {
+      await initializeDatabase();
+      const combos = await listStudioCombos();
+      res.json({ combos });
+    }),
+  );
+
+  app.post(
+    '/api/admin/mais-cilios/combos',
+    requireAdmin,
+    asyncHandler(async (req: Request, res: Response) => {
+      if (!verifyCookieOrigin(req, res)) return;
+      await initializeDatabase();
+      const body = (req.body ?? {}) as {
+        title?: unknown;
+        description?: unknown;
+        price?: unknown;
+        active?: unknown;
+      };
+      const title = typeof body.title === 'string' ? body.title.trim() : '';
+      const description =
+        typeof body.description === 'string' ? body.description.trim() : '';
+      const price = Number(body.price);
+      if (!title) {
+        res.status(400).json({ error: 'Informe o nome do combo.' });
+        return;
+      }
+      if (!Number.isFinite(price) || price < 0) {
+        res.status(400).json({ error: 'Informe um valor válido para o combo.' });
+        return;
+      }
+      const combo = await insertStudioCombo({
+        title,
+        description,
+        price,
+        active: typeof body.active === 'boolean' ? body.active : true,
+      });
+      res.status(201).json({ combo });
+    }),
+  );
+
+  app.patch(
+    '/api/admin/mais-cilios/combos/:id',
+    requireAdmin,
+    asyncHandler(async (req: Request, res: Response) => {
+      if (!verifyCookieOrigin(req, res)) return;
+      await initializeDatabase();
+      const id = String(req.params.id || '').trim();
+      if (!id || !/^cmb_[a-f0-9]{16,64}$/i.test(id)) {
+        res.status(404).json({ error: 'Combo não encontrado.' });
+        return;
+      }
+      const body = (req.body ?? {}) as {
+        title?: unknown;
+        description?: unknown;
+        price?: unknown;
+        active?: unknown;
+      };
+      const patch: {
+        title?: string;
+        description?: string;
+        price?: number;
+        active?: boolean;
+      } = {};
+      if (typeof body.title === 'string') {
+        if (!body.title.trim()) {
+          res.status(400).json({ error: 'O nome do combo não pode ficar vazio.' });
+          return;
+        }
+        patch.title = body.title.trim();
+      }
+      if (typeof body.description === 'string') {
+        patch.description = body.description.trim();
+      }
+      if (body.price !== undefined) {
+        const parsed = Number(body.price);
+        if (!Number.isFinite(parsed) || parsed < 0) {
+          res.status(400).json({ error: 'Informe um valor válido para o combo.' });
+          return;
+        }
+        patch.price = parsed;
+      }
+      if (typeof body.active === 'boolean') {
+        patch.active = body.active;
+      }
+      const combo = await updateStudioCombo(id, patch);
+      if (!combo) {
+        res.status(404).json({ error: 'Combo não encontrado.' });
+        return;
+      }
+      res.json({ combo });
+    }),
+  );
+
+  app.put(
+    '/api/admin/mais-cilios/combos/:id/image',
+    requireAdmin,
+    (req: Request, res: Response, next: NextFunction) => {
+      if (!verifyCookieOrigin(req, res)) return;
+      catalogRawImageParser(req, res, next);
+    },
+    asyncHandler(async (req: Request, res: Response) => {
+      await initializeDatabase();
+      const id = String(req.params.id || '').trim();
+      if (!id || !/^cmb_[a-f0-9]{16,64}$/i.test(id)) {
+        res.status(404).json({ error: 'Combo não encontrado.' });
+        return;
+      }
+      if (!Buffer.isBuffer(req.body) || req.body.byteLength === 0) {
+        res.status(400).json({
+          error: 'Envie uma imagem válida nos formatos JPG, PNG ou WebP.',
+        });
+        return;
+      }
+      if (req.body.byteLength > MAX_CATALOG_IMAGE_BYTES) {
+        res.status(413).json({ error: 'A imagem excede o limite de 4 MB.' });
+        return;
+      }
+      const detectedMime = detectAllowedImageMime(req.body);
+      if (!detectedMime) {
+        res.status(400).json({
+          error: 'Formato não suportado. Envie apenas JPG, PNG ou WebP.',
+        });
+        return;
+      }
+      const combo = await setStudioComboImage(id, {
+        mimeType: detectedMime,
+        imageData: req.body,
+      });
+      if (!combo) {
+        res.status(404).json({ error: 'Combo não encontrado.' });
+        return;
+      }
+      res.json({ combo });
+    }),
+  );
+
+  app.delete(
+    '/api/admin/mais-cilios/combos/:id/image',
+    requireAdmin,
+    asyncHandler(async (req: Request, res: Response) => {
+      if (!verifyCookieOrigin(req, res)) return;
+      await initializeDatabase();
+      const id = String(req.params.id || '').trim();
+      if (!id || !/^cmb_[a-f0-9]{16,64}$/i.test(id)) {
+        res.status(404).json({ error: 'Combo não encontrado.' });
+        return;
+      }
+      const combo = await setStudioComboImage(id, null);
+      if (!combo) {
+        res.status(404).json({ error: 'Combo não encontrado.' });
+        return;
+      }
+      res.json({ combo });
+    }),
+  );
+
+  app.delete(
+    '/api/admin/mais-cilios/combos/:id',
+    requireAdmin,
+    asyncHandler(async (req: Request, res: Response) => {
+      if (!verifyCookieOrigin(req, res)) return;
+      await initializeDatabase();
+      const id = String(req.params.id || '').trim();
+      if (!id || !/^cmb_[a-f0-9]{16,64}$/i.test(id)) {
+        res.status(404).json({ error: 'Combo não encontrado.' });
+        return;
+      }
+      const deleted = await deleteStudioCombo(id);
+      if (!deleted) {
+        res.status(404).json({ error: 'Combo não encontrado.' });
+        return;
+      }
+      res.json({ ok: true });
     }),
   );
 

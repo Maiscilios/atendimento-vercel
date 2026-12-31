@@ -48,6 +48,7 @@ import {
 interface AttendanceFormProps {
   professional: Professional;
   onBack: () => void;
+  exclusiveDirect?: boolean;
 }
 
 type FormStep = 1 | 2 | 3;
@@ -71,7 +72,11 @@ function generateIdempotencyKey(): string {
   return `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 }
 
-export function AttendanceForm({ professional, onBack }: AttendanceFormProps) {
+export function AttendanceForm({
+  professional,
+  onBack,
+  exclusiveDirect = false,
+}: AttendanceFormProps) {
   const isDuda = professional === 'duda';
   const totalSteps = isDuda ? 2 : 3;
   const servicesCatalog = getServicesCatalog(professional);
@@ -459,6 +464,9 @@ export function AttendanceForm({ professional, onBack }: AttendanceFormProps) {
     setTotalPaidInput('');
     setSelectedServiceIds([]);
     setServiceAttendanceTypes({});
+    setHasNailReplacement(null);
+    setNailReplacementCount(null);
+    setNailDecoration(null);
     setWantsToScheduleReturn(null);
     setReturnOption(null);
     setCustomReturnDays('');
@@ -743,13 +751,15 @@ export function AttendanceForm({ professional, onBack }: AttendanceFormProps) {
             <span className="font-display text-2xl font-bold text-brand-strong whitespace-nowrap">
               MAIS CÍLIOS
             </span>
-            <button
-              type="button"
-              onClick={onBack}
-              className="min-h-[44px] px-3 text-sm font-medium rounded-xl transition-colors btn-ghost whitespace-nowrap"
-            >
-              Início
-            </button>
+            {!exclusiveDirect && (
+              <button
+                type="button"
+                onClick={onBack}
+                className="min-h-[44px] px-3 text-sm font-medium rounded-xl transition-colors btn-ghost whitespace-nowrap"
+              >
+                Início
+              </button>
+            )}
           </div>
         </header>
 
@@ -858,7 +868,11 @@ export function AttendanceForm({ professional, onBack }: AttendanceFormProps) {
               </p>
             )}
 
-            <div className="mt-7 grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div
+              className={`mt-7 grid grid-cols-1 gap-3 ${
+                exclusiveDirect ? '' : 'sm:grid-cols-2'
+              }`}
+            >
               <button
                 type="button"
                 onClick={resetForm}
@@ -866,13 +880,15 @@ export function AttendanceForm({ professional, onBack }: AttendanceFormProps) {
               >
                 Novo atendimento
               </button>
-              <button
-                type="button"
-                onClick={onBack}
-                className="min-h-[50px] px-5 py-3 rounded-2xl text-sm sm:text-base font-semibold transition-colors btn-secondary"
-              >
-                Voltar à tela inicial
-              </button>
+              {!exclusiveDirect && (
+                <button
+                  type="button"
+                  onClick={onBack}
+                  className="min-h-[50px] px-5 py-3 rounded-2xl text-sm sm:text-base font-semibold transition-colors btn-secondary"
+                >
+                  Voltar à tela inicial
+                </button>
+              )}
             </div>
           </div>
         </main>
@@ -884,14 +900,18 @@ export function AttendanceForm({ professional, onBack }: AttendanceFormProps) {
     <div className="min-h-screen bg-background pb-10 flex flex-col">
       <header className="sticky top-0 z-20 border-b border-border bg-surface/95 backdrop-blur-sm">
         <div className="max-w-2xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-4">
-          <button
-            type="button"
-            onClick={handleHeaderBack}
-            className="min-h-[44px] px-2.5 -ml-2 inline-flex items-center gap-1.5 text-sm font-medium rounded-xl transition-colors btn-ghost whitespace-nowrap shrink-0"
-          >
-            <ArrowLeft className="w-4 h-4" />
-            <span>Voltar</span>
-          </button>
+          {exclusiveDirect && step === 1 ? (
+            <div className="w-16" aria-hidden="true" />
+          ) : (
+            <button
+              type="button"
+              onClick={handleHeaderBack}
+              className="min-h-[44px] px-2.5 -ml-2 inline-flex items-center gap-1.5 text-sm font-medium rounded-xl transition-colors btn-ghost whitespace-nowrap shrink-0"
+            >
+              <ArrowLeft className="w-4 h-4" />
+              <span>Voltar</span>
+            </button>
+          )}
           <span className="font-display text-xl font-bold text-brand-strong whitespace-nowrap shrink-0">
             MAIS CÍLIOS
           </span>

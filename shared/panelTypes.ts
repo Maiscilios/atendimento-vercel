@@ -207,3 +207,85 @@ export interface InterestedLead {
   createdAt: string;
   updatedAt: string;
 }
+
+export type WorkCatalogMimeType = 'image/jpeg' | 'image/png' | 'image/webp';
+
+export interface WorkCatalogPhoto {
+  id: string;
+  category:
+    | 'volume_brasileiro'
+    | 'volume_5d'
+    | 'fox_express'
+    | '5d_express'
+    | '6d_express';
+  caption: string;
+  mimeType: WorkCatalogMimeType;
+  fileSize: number;
+  imageUrl: string;
+  sortOrder: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type LashCatalogModelKey =
+  | 'volume_brasileiro'
+  | 'volume_brasileiro_express'
+  | 'volume_5d'
+  | 'volume_5d_express'
+  | 'volume_6d_express'
+  | 'fox';
+
+export interface LashCatalogPhoto {
+  id: string;
+  model: LashCatalogModelKey;
+  caption: string;
+  mimeType: WorkCatalogMimeType;
+  fileSize: number;
+  imageUrl: string;
+  sortOrder: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type ProcedureTopicKey = 'aplicacao' | 'cuidados' | 'manutencao';
+
+export type StudioVideoMimeType =
+  | 'video/mp4'
+  | 'video/webm'
+  | 'video/quicktime';
+
+export interface ProcedureVideo {
+  id: string;
+  topicId: ProcedureTopicKey;
+  title: string;
+  sourceType: 'upload' | 'external_url';
+  externalUrl: string | null;
+  videoUrl: string | null;
+  mimeType: StudioVideoMimeType | null;
+  fileSize: number;
+  sortOrder: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ProcedureGuide {
+  id: ProcedureTopicKey;
+  title: string;
+  bodyText: string;
+  updatedAt: string;
+  videos: ProcedureVideo[];
+}
+
+export interface StudioCombo {
+  id: string;
+  title: string;
+  description: string;
+  price: number;
+  active: boolean;
+  hasImage: boolean;
+  imageUrl: string | null;
+  mimeType: WorkCatalogMimeType | null;
+  sortOrder: number;
+  createdAt: string;
+  updatedAt: string;
+}

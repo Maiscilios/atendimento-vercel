@@ -108,17 +108,33 @@ export function DudaAdminHubTab({
   const [confirmResetDuda, setConfirmResetDuda] = useState(false);
   const [resetFeedback, setResetFeedback] = useState('');
   const [copiedDudaLink, setCopiedDudaLink] = useState(false);
+  const [copiedDudaFormLink, setCopiedDudaFormLink] = useState(false);
 
   const dudaExclusiveLoginUrl =
     typeof window !== 'undefined'
       ? `${window.location.origin}/duda`
       : '/duda';
 
+  const dudaExclusiveFormUrl =
+    typeof window !== 'undefined'
+      ? `${window.location.origin}/atendimento-duda`
+      : '/atendimento-duda';
+
   async function handleCopyDudaLink() {
     try {
       await navigator.clipboard.writeText(dudaExclusiveLoginUrl);
       setCopiedDudaLink(true);
       window.setTimeout(() => setCopiedDudaLink(false), 2500);
+    } catch {
+      setError('Não foi possível copiar o link automaticamente. Selecione e copie o endereço exibido.');
+    }
+  }
+
+  async function handleCopyDudaFormLink() {
+    try {
+      await navigator.clipboard.writeText(dudaExclusiveFormUrl);
+      setCopiedDudaFormLink(true);
+      window.setTimeout(() => setCopiedDudaFormLink(false), 2500);
     } catch {
       setError('Não foi possível copiar o link automaticamente. Selecione e copie o endereço exibido.');
     }
@@ -527,6 +543,36 @@ export function DudaAdminHubTab({
             className="min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 shrink-0 btn-secondary"
           >
             {copiedDudaLink ? (
+              <>
+                <Check className="w-3.5 h-3.5 text-success" />
+                <span>Link copiado</span>
+              </>
+            ) : (
+              <>
+                <Copy className="w-3.5 h-3.5" />
+                <span>Copiar link</span>
+              </>
+            )}
+          </button>
+        </div>
+
+        {/* Link exclusivo direto do formulário de atendimento da Duda (QR Code) */}
+        <div className="p-3 sm:px-4 rounded-xl bg-brand-soft/70 border border-border flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <div className="min-w-0 space-y-0.5">
+            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-brand-strong">
+              <Link2 className="w-3.5 h-3.5 shrink-0" />
+              <span>Link exclusivo do formulário da Duda (QR Code da recepção)</span>
+            </span>
+            <p className="text-xs text-text-primary font-mono truncate select-all">
+              {dudaExclusiveFormUrl}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => void handleCopyDudaFormLink()}
+            className="min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 shrink-0 btn-secondary"
+          >
+            {copiedDudaFormLink ? (
               <>
                 <Check className="w-3.5 h-3.5 text-success" />
                 <span>Link copiado</span>

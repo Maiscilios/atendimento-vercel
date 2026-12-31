@@ -33,6 +33,7 @@ export function HomeScreen({
   onOpenInterestedLead,
 }: HomeScreenProps) {
   const [menuOpen, setMenuOpen] = useState(false);
+  const [calculatorOpen, setCalculatorOpen] = useState(false);
   const menuContainerRef = useRef<HTMLDivElement | null>(null);
   const [baseDate, setBaseDate] = useState<string>(() => getLocalDateISO());
   const [daysInput, setDaysInput] = useState('');
@@ -84,6 +85,25 @@ export function HomeScreen({
       document.removeEventListener('keydown', handleKeyDown);
     };
   }, [menuOpen]);
+
+  useEffect(() => {
+    if (!calculatorOpen) return;
+
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setCalculatorOpen(false);
+      }
+    };
+
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [calculatorOpen]);
 
   return (
     <div className="min-h-screen flex flex-col bg-background relative">
@@ -151,10 +171,42 @@ export function HomeScreen({
             </div>
           </div>
 
-          {/* Calculadora de Retorno (apenas consulta rápida) */}
-          <section
+          {/* Cartão compacto de acesso à Calculadora de Retorno */}
+          <button
+            type="button"
+            onClick={() => setCalculatorOpen(true)}
+            className="mt-5 sm:mt-6 w-full max-w-md mx-auto bg-brand-soft hover:bg-surface border border-brand/30 rounded-2xl px-4 py-3 shadow-card flex items-center justify-between gap-3 text-left transition-all active:scale-[0.99] group"
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <span className="w-10 h-10 rounded-xl bg-surface border border-brand/20 text-brand-strong flex items-center justify-center shrink-0">
+                <Calculator className="w-5 h-5" />
+              </span>
+              <div className="min-w-0">
+                <span className="block font-display text-base font-bold text-brand-strong leading-tight">
+                  Calcule seu retorno
+                </span>
+                <span className="block text-xs text-text-secondary mt-0.5 leading-snug">
+                  Descubra a data ideal para sua manutenção
+                </span>
+              </div>
+            </div>
+            <ArrowRight className="w-4 h-4 text-brand group-hover:translate-x-1 transition-transform shrink-0" />
+          </button>
+        </div>
+      </main>
+
+      {/* Janela da Calculadora de Retorno completa */}
+      {calculatorOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs"
+          onClick={() => setCalculatorOpen(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
             aria-labelledby="home-return-calculator-title"
-            className="mt-8 sm:mt-10 bg-surface border border-border rounded-3xl p-5 sm:p-7 shadow-card text-left space-y-4"
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md bg-surface border border-brand/30 rounded-3xl p-5 sm:p-6 shadow-dialog text-left space-y-4"
           >
             <div className="flex items-start justify-between gap-3">
               <div>
@@ -169,9 +221,17 @@ export function HomeScreen({
                   Apenas para consulta rápida — não cria agendamento nem cadastra cliente.
                 </p>
               </div>
+              <button
+                type="button"
+                onClick={() => setCalculatorOpen(false)}
+                aria-label="Fechar calculadora"
+                className="w-9 h-9 rounded-xl bg-brand-soft hover:bg-brand-selected text-brand-strong flex items-center justify-center shrink-0 transition-colors"
+              >
+                <X className="w-4 h-4" />
+              </button>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 sm:gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
               <div>
                 <label
                   htmlFor="home-calc-base-date"
@@ -190,7 +250,7 @@ export function HomeScreen({
                         setBaseDate(e.target.value);
                       }
                     }}
-                    className="w-full min-h-[50px] pl-10 pr-4 py-2.5 border rounded-2xl font-semibold tabular-nums field-control text-base"
+                    className="w-full min-h-[48px] pl-10 pr-3 py-2 border rounded-2xl font-semibold tabular-nums field-control text-sm sm:text-base"
                   />
                 </div>
               </div>
@@ -202,7 +262,7 @@ export function HomeScreen({
                 >
                   Quantidade de dias
                 </label>
-                <div className="flex items-center gap-2.5">
+                <div className="flex items-center gap-2">
                   <input
                     id="home-calc-days"
                     type="number"
@@ -215,7 +275,7 @@ export function HomeScreen({
                       setDaysInput(e.target.value.replace(/\D/g, '').slice(0, 4))
                     }
                     placeholder="Ex: 20"
-                    className="w-full min-h-[50px] px-4 py-2.5 border rounded-2xl font-semibold tabular-nums field-control text-base"
+                    className="w-full min-h-[48px] px-3.5 py-2 border rounded-2xl font-semibold tabular-nums field-control text-sm sm:text-base"
                   />
                   <span className="text-sm font-medium text-text-secondary shrink-0">
                     {parsedDays === 1 ? 'dia' : 'dias'}
@@ -231,15 +291,15 @@ export function HomeScreen({
             )}
 
             {calculatedDate && (
-              <div className="p-4 sm:p-5 rounded-2xl bg-brand-soft border-2 border-brand/40 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+              <div className="p-4 rounded-2xl bg-brand-soft border-2 border-brand/40 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5">
                 <div className="flex items-center gap-2 text-brand-strong">
-                  <Calendar className="w-5 h-5 shrink-0" />
-                  <span className="text-sm sm:text-base font-semibold">
+                  <Calendar className="w-4 h-4 shrink-0" />
+                  <span className="text-sm font-semibold">
                     Data do retorno:
                   </span>
                 </div>
                 <div className="sm:text-right">
-                  <div className="text-2xl sm:text-3xl font-bold tracking-tight text-brand-strong tabular-nums">
+                  <div className="text-2xl font-bold tracking-tight text-brand-strong tabular-nums">
                     {formatDateBR(calculatedDate)}
                   </div>
                   {wasAdjustedFromSunday && (
@@ -250,9 +310,17 @@ export function HomeScreen({
                 </div>
               </div>
             )}
-          </section>
+
+            <button
+              type="button"
+              onClick={() => setCalculatorOpen(false)}
+              className="w-full min-h-[44px] px-4 py-2 rounded-2xl text-sm font-semibold transition-colors btn-secondary"
+            >
+              Voltar para a página inicial
+            </button>
+          </div>
         </div>
-      </main>
+      )}
 
       {/* Menu discreto no canto inferior direito */}
       <div
