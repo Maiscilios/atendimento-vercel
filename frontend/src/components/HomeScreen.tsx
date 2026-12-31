@@ -1,6 +1,21 @@
-import { useEffect, useRef, useState } from 'react';
-import { ArrowRight, Calendar, Lock, Menu, UserPlus, X } from 'lucide-react';
-import type { AuthUser, Professional } from '../../../shared/catalog';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ArrowRight,
+  Calculator,
+  Calendar,
+  Lock,
+  Menu,
+  UserPlus,
+  X,
+} from 'lucide-react';
+import {
+  addDaysToISO,
+  calculateReturnDateISO,
+  formatDateBR,
+  getLocalDateISO,
+  type AuthUser,
+  type Professional,
+} from '../../../shared/catalog';
 
 interface HomeScreenProps {
   currentUser: AuthUser | null;
@@ -19,6 +34,28 @@ export function HomeScreen({
 }: HomeScreenProps) {
   const [menuOpen, setMenuOpen] = useState(false);
   const menuContainerRef = useRef<HTMLDivElement | null>(null);
+  const [baseDate, setBaseDate] = useState<string>(() => getLocalDateISO());
+  const [daysInput, setDaysInput] = useState('');
+
+  const parsedDays = useMemo(() => {
+    const trimmed = daysInput.trim();
+    if (!/^\d+$/.test(trimmed)) return null;
+    const value = Number.parseInt(trimmed, 10);
+    if (!Number.isInteger(value) || value < 1 || value > 3650) return null;
+    return value;
+  }, [daysInput]);
+
+  const effectiveBaseDate = baseDate || getLocalDateISO();
+
+  const calculatedDate = useMemo(() => {
+    if (parsedDays === null) return null;
+    return calculateReturnDateISO(effectiveBaseDate, parsedDays);
+  }, [effectiveBaseDate, parsedDays]);
+
+  const wasAdjustedFromSunday = useMemo(() => {
+    if (parsedDays === null || !calculatedDate) return false;
+    return calculatedDate !== addDaysToISO(effectiveBaseDate, parsedDays);
+  }, [effectiveBaseDate, parsedDays, calculatedDate]);
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -113,6 +150,107 @@ export function HomeScreen({
               </button>
             </div>
           </div>
+
+          {/* Calculadora de Retorno (apenas consulta rápida) */}
+          <section
+            aria-labelledby="home-return-calculator-title"
+            className="mt-8 sm:mt-10 bg-surface border border-border rounded-3xl p-5 sm:p-7 shadow-card text-left space-y-4"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h2
+                  id="home-return-calculator-title"
+                  className="font-display text-xl sm:text-2xl font-bold text-brand-strong flex items-center gap-2"
+                >
+                  <Calculator className="w-5 h-5 text-brand shrink-0" />
+                  <span>Calculadora de Retorno</span>
+                </h2>
+                <p className="mt-1 text-xs sm:text-sm text-text-secondary">
+                  Apenas para consulta rápida — não cria agendamento nem cadastra cliente.
+                </p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 sm:gap-4">
+              <div>
+                <label
+                  htmlFor="home-calc-base-date"
+                  className="block text-sm font-semibold text-text-primary mb-1.5"
+                >
+                  Data inicial
+                </label>
+                <div className="relative">
+                  <Calendar className="w-4 h-4 text-brand absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    id="home-calc-base-date"
+                    type="date"
+                    value={effectiveBaseDate}
+                    onChange={(e) => {
+                      if (e.target.value) {
+                        setBaseDate(e.target.value);
+                      }
+                    }}
+                    className="w-full min-h-[50px] pl-10 pr-4 py-2.5 border rounded-2xl font-semibold tabular-nums field-control text-base"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="home-calc-days"
+                  className="block text-sm font-semibold text-text-primary mb-1.5"
+                >
+                  Quantidade de dias
+                </label>
+                <div className="flex items-center gap-2.5">
+                  <input
+                    id="home-calc-days"
+                    type="number"
+                    inputMode="numeric"
+                    min={1}
+                    max={3650}
+                    step={1}
+                    value={daysInput}
+                    onChange={(e) =>
+                      setDaysInput(e.target.value.replace(/\D/g, '').slice(0, 4))
+                    }
+                    placeholder="Ex: 20"
+                    className="w-full min-h-[50px] px-4 py-2.5 border rounded-2xl font-semibold tabular-nums field-control text-base"
+                  />
+                  <span className="text-sm font-medium text-text-secondary shrink-0">
+                    {parsedDays === 1 ? 'dia' : 'dias'}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            {daysInput.trim().length > 0 && parsedDays === null && (
+              <p className="text-xs font-medium text-error">
+                Digite um número inteiro de dias maior que zero (até 3650).
+              </p>
+            )}
+
+            {calculatedDate && (
+              <div className="p-4 sm:p-5 rounded-2xl bg-brand-soft border-2 border-brand/40 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                <div className="flex items-center gap-2 text-brand-strong">
+                  <Calendar className="w-5 h-5 shrink-0" />
+                  <span className="text-sm sm:text-base font-semibold">
+                    Data do retorno:
+                  </span>
+                </div>
+                <div className="sm:text-right">
+                  <div className="text-2xl sm:text-3xl font-bold tracking-tight text-brand-strong tabular-nums">
+                    {formatDateBR(calculatedDate)}
+                  </div>
+                  {wasAdjustedFromSunday && (
+                    <p className="text-xs font-medium text-brand-strong/80 mt-0.5">
+                      Antecipado para sábado (não cai em domingo)
+                    </p>
+                  )}
+                </div>
+              </div>
+            )}
+          </section>
         </div>
       </main>
 
