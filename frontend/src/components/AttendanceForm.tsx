@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import {
   DUDA_ADDITIONALS,
+  DUDA_NAIL_REPLACEMENT_QUANTITIES,
   DUDA_RETURN_OPTIONS,
   LAIS_LASH_TYPE_SERVICE_IDS,
   LAIS_RETURN_OPTIONS,
@@ -20,6 +21,7 @@ import {
   formatBrazilPhone,
   formatBrazilTimeBR,
   formatDateBR,
+  formatNailReplacementLabel,
   formatPreferredScheduleSummary,
   getBrazilTodayISO,
   getLocalDateISO,
@@ -30,6 +32,7 @@ import {
   parseCurrencyInput,
   type ExtraReturnService,
   type LashAttendanceType,
+  type NailReplacementQuantity,
   type Professional,
   type ReturnOption,
 } from '../../../shared/catalog';
@@ -97,6 +100,11 @@ export function AttendanceForm({ professional, onBack }: AttendanceFormProps) {
   >({});
   const [hasAdditionals, setHasAdditionals] = useState<'yes' | 'no' | null>(null);
   const [selectedAdditionals, setSelectedAdditionals] = useState<string[]>([]);
+  const [hasNailReplacement, setHasNailReplacement] = useState<
+    'yes' | 'no' | null
+  >(null);
+  const [nailReplacementCount, setNailReplacementCount] =
+    useState<NailReplacementQuantity | null>(null);
   const [wantsToScheduleReturn, setWantsToScheduleReturn] = useState<
     'yes' | 'no' | null
   >(null);
@@ -539,6 +547,18 @@ export function AttendanceForm({ professional, onBack }: AttendanceFormProps) {
         return false;
       }
     }
+    if (isDuda && hasNailReplacement === null) {
+      setErrorMessage('Por favor, informe se teve reposição de unha.');
+      return false;
+    }
+    if (
+      isDuda &&
+      hasNailReplacement === 'yes' &&
+      nailReplacementCount === null
+    ) {
+      setErrorMessage('Por favor, selecione quantas unhas foram repostas.');
+      return false;
+    }
     if (isDuda && hasAdditionals === null) {
       setErrorMessage('Por favor, informe se teve algum adicional.');
       return false;
@@ -680,7 +700,14 @@ export function AttendanceForm({ professional, onBack }: AttendanceFormProps) {
         totalPaid,
         serviceIds: selectedServiceIds,
         serviceAttendanceTypes: !isDuda ? serviceAttendanceTypes : undefined,
-        additionals: isDuda ? selectedAdditionals : [],
+        additionals: isDuda
+          ? [
+              ...selectedAdditionals,
+              ...(hasNailReplacement === 'yes' && nailReplacementCount !== null
+                ? [formatNailReplacementLabel(nailReplacementCount)]
+                : []),
+            ]
+          : [],
         extraReturnServiceIds:
           returnOption === 'no_schedule' ? [] : extraReturnServiceIds,
         returnOption,
@@ -1262,6 +1289,83 @@ export function AttendanceForm({ professional, onBack }: AttendanceFormProps) {
                     })}
                   </div>
                 </div>
+
+                {isDuda && (
+                  <div className="rounded-2xl bg-brand-soft border border-brand/35 p-4 sm:p-5 space-y-3 shadow-sm">
+                    <p className="text-base font-semibold text-brand-strong">
+                      Teve reposição de unha?
+                    </p>
+                    <div className="grid grid-cols-2 gap-2.5">
+                      {(
+                        [
+                          { id: 'yes', label: 'Sim' },
+                          { id: 'no', label: 'Não' },
+                        ] as const
+                      ).map((opt) => {
+                        const active = hasNailReplacement === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => {
+                              setErrorMessage('');
+                              setHasNailReplacement(opt.id);
+                              if (opt.id === 'no') {
+                                setNailReplacementCount(null);
+                              }
+                            }}
+                            aria-pressed={active}
+                            className={`min-h-[48px] px-4 py-2.5 rounded-2xl border text-base font-medium flex items-center justify-center gap-2.5 transition-colors ${
+                              active ? 'choice-selected' : 'choice-idle'
+                            }`}
+                          >
+                            <span
+                              className={`w-4 h-4 rounded-full border flex items-center justify-center shrink-0 ${
+                                active
+                                  ? 'border-brand-strong bg-surface'
+                                  : 'border-placeholder bg-surface'
+                              }`}
+                            >
+                              {active && (
+                                <span className="w-2 h-2 rounded-full bg-brand-strong" />
+                              )}
+                            </span>
+                            <span>{opt.label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {hasNailReplacement === 'yes' && (
+                      <div className="space-y-2 pt-1 border-t border-border/70">
+                        <p className="text-sm font-semibold text-text-primary pt-2">
+                          Quantas unhas foram repostas?
+                        </p>
+                        <div className="grid grid-cols-4 gap-2">
+                          {DUDA_NAIL_REPLACEMENT_QUANTITIES.map((qty) => {
+                            const active = nailReplacementCount === qty;
+                            return (
+                              <button
+                                key={qty}
+                                type="button"
+                                onClick={() => {
+                                  setErrorMessage('');
+                                  setNailReplacementCount(qty);
+                                }}
+                                aria-pressed={active}
+                                className={`min-h-[48px] px-2 py-2.5 rounded-2xl border text-base font-bold tabular-nums flex items-center justify-center transition-colors ${
+                                  active ? 'choice-selected' : 'choice-idle'
+                                }`}
+                              >
+                                {qty}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 {isDuda && (
                   <div className="rounded-2xl bg-brand-soft border-2 border-brand/45 p-4 sm:p-5 space-y-3 shadow-sm">

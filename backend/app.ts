@@ -6,6 +6,7 @@ import type { Request, Response, NextFunction } from 'express';
 import cookieParser from 'cookie-parser';
 import {
   DUDA_ADDITIONALS,
+  DUDA_NAIL_REPLACEMENT_LABELS,
   DUDA_RETURN_OPTIONS,
   LAIS_LASH_TYPE_SERVICE_IDS,
   LAIS_RETURN_OPTIONS,
@@ -1019,12 +1020,17 @@ export function createApiApp() {
       let selectedAdditionals: string[] = [];
       if (professional === 'duda' && Array.isArray(body.additionals)) {
         const seenAdd = new Set<string>();
+        let hasNailReplacementLabel = false;
         for (const rawAdd of body.additionals) {
-          if (
-            typeof rawAdd === 'string' &&
-            DUDA_ADDITIONALS.includes(rawAdd) &&
-            !seenAdd.has(rawAdd)
+          if (typeof rawAdd !== 'string' || seenAdd.has(rawAdd)) continue;
+          if (DUDA_ADDITIONALS.includes(rawAdd)) {
+            seenAdd.add(rawAdd);
+            selectedAdditionals.push(rawAdd);
+          } else if (
+            DUDA_NAIL_REPLACEMENT_LABELS.includes(rawAdd) &&
+            !hasNailReplacementLabel
           ) {
+            hasNailReplacementLabel = true;
             seenAdd.add(rawAdd);
             selectedAdditionals.push(rawAdd);
           }

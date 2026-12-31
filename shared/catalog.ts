@@ -87,6 +87,21 @@ export const DUDA_ADDITIONALS: string[] = [
   'Desenho / decoração',
 ];
 
+export const DUDA_NAIL_REPLACEMENT_QUANTITIES = [1, 2, 3, 4] as const;
+export type NailReplacementQuantity =
+  (typeof DUDA_NAIL_REPLACEMENT_QUANTITIES)[number];
+
+export function formatNailReplacementLabel(
+  quantity: NailReplacementQuantity,
+): string {
+  return quantity === 1
+    ? 'Reposição de 1 unha'
+    : `Reposição de ${quantity} unhas`;
+}
+
+export const DUDA_NAIL_REPLACEMENT_LABELS: string[] =
+  DUDA_NAIL_REPLACEMENT_QUANTITIES.map((qty) => formatNailReplacementLabel(qty));
+
 export type LashAttendanceType = 'Aplicação' | 'Manutenção';
 
 export const LAIS_LASH_TYPE_SERVICE_IDS: string[] = [
