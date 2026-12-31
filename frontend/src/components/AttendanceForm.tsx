@@ -73,6 +73,7 @@ function generateIdempotencyKey(): string {
 
 export function AttendanceForm({ professional, onBack }: AttendanceFormProps) {
   const isDuda = professional === 'duda';
+  const totalSteps = isDuda ? 2 : 3;
   const servicesCatalog = getServicesCatalog(professional);
   const returnOptions = isDuda ? DUDA_RETURN_OPTIONS : LAIS_RETURN_OPTIONS;
   const professionalName = isDuda ? 'Duda' : 'Laís';
@@ -637,7 +638,7 @@ export function AttendanceForm({ professional, onBack }: AttendanceFormProps) {
       if (validateStep1()) goToStep(2);
       return;
     }
-    if (step === 2) {
+    if (step === 2 && !isDuda) {
       if (validateStep2()) goToStep(3);
       return;
     }
@@ -646,7 +647,7 @@ export function AttendanceForm({ professional, onBack }: AttendanceFormProps) {
   async function handleFormSubmit(e: FormEvent) {
     e.preventDefault();
 
-    if (step < 3) {
+    if (step < totalSteps) {
       handleNextFromStep();
       return;
     }
@@ -657,9 +658,16 @@ export function AttendanceForm({ professional, onBack }: AttendanceFormProps) {
 
     setErrorMessage('');
 
-    if (!validateStep1() || !validateStep2() || !validateStep3() || !returnOption) {
+    if (!validateStep1() || !validateStep2()) {
       return;
     }
+    if (!isDuda && (!validateStep3() || !returnOption)) {
+      return;
+    }
+
+    const effectiveReturnOption: ReturnOption = isDuda
+      ? 'no_schedule'
+      : returnOption!;
 
     const totalPaid = parseCurrencyInput(totalPaidInput);
     submittingRef.current = true;
@@ -692,15 +700,24 @@ export function AttendanceForm({ professional, onBack }: AttendanceFormProps) {
             ]
           : [],
         extraReturnServiceIds:
-          returnOption === 'no_schedule' ? [] : extraReturnServiceIds,
-        returnOption,
+          effectiveReturnOption === 'no_schedule' ? [] : extraReturnServiceIds,
+        returnOption: effectiveReturnOption,
         returnDays:
-          returnOption === 'custom_days' ? parsedCustomReturnDays : undefined,
+          effectiveReturnOption === 'custom_days'
+            ? parsedCustomReturnDays
+            : undefined,
         returnBaseDate:
-          returnOption === 'custom_days' ? effectiveBaseDate : undefined,
+          effectiveReturnOption === 'custom_days'
+            ? effectiveBaseDate
+            : undefined,
         returnDate:
-          returnOption === 'specific_date' ? specificReturnDate : undefined,
-        preferredTimes: preferredTimesPayload,
+          effectiveReturnOption === 'specific_date'
+            ? specificReturnDate
+            : undefined,
+        preferredTimes:
+          effectiveReturnOption === 'specific_date'
+            ? preferredTimesPayload
+            : [],
         serviceDate,
         idempotencyKey,
       });
@@ -767,18 +784,23 @@ export function AttendanceForm({ professional, onBack }: AttendanceFormProps) {
                     : ''}
                 </span>
               </div>
-              <div className="flex justify-between gap-3">
-                <span className="text-text-secondary">Próxima manutenção</span>
-                <span className="font-medium text-text-primary">
-                  {confirmation.returnOption === 'custom_days' &&
-                  confirmation.returnDays
-                    ? `${confirmation.returnDays} ${confirmation.returnDays === 1 ? 'dia' : 'dias'}`
-                    : getReturnOptionLabel(
-                        confirmation.returnOption,
-                        confirmation.professional,
-                      )}
-                </span>
-              </div>
+              {!(
+                confirmation.professional === 'duda' &&
+                confirmation.returnOption === 'no_schedule'
+              ) && (
+                <div className="flex justify-between gap-3">
+                  <span className="text-text-secondary">Próxima manutenção</span>
+                  <span className="font-medium text-text-primary">
+                    {confirmation.returnOption === 'custom_days' &&
+                    confirmation.returnDays
+                      ? `${confirmation.returnDays} ${confirmation.returnDays === 1 ? 'dia' : 'dias'}`
+                      : getReturnOptionLabel(
+                          confirmation.returnOption,
+                          confirmation.professional,
+                        )}
+                  </span>
+                </div>
+              )}
               {confirmation.returnDate && (
                 <div className="flex justify-between gap-3">
                   <span className="text-text-secondary">
@@ -883,7 +905,7 @@ export function AttendanceForm({ professional, onBack }: AttendanceFormProps) {
           <div className="pb-5 border-b border-border">
             <div className="flex items-center justify-between gap-3 text-xs sm:text-sm">
               <span className="font-semibold text-brand-strong">
-                Etapa {step} de 3 · {STEP_TITLES[step]}
+                Etapa {step} de {totalSteps} · {STEP_TITLES[step]}
               </span>
               <span className="text-text-secondary tabular-nums whitespace-nowrap">
                 {professionalName} · {formatDateBR(serviceDate)}
@@ -894,11 +916,17 @@ export function AttendanceForm({ professional, onBack }: AttendanceFormProps) {
               role="progressbar"
               aria-valuenow={step}
               aria-valuemin={1}
-              aria-valuemax={3}
-              aria-label={`Etapa ${step} de 3: ${STEP_TITLES[step]}`}
+              aria-valuemax={totalSteps}
+              aria-label={`Etapa ${step} de ${totalSteps}: ${STEP_TITLES[step]}`}
             >
               <div
-                className={`h-full rounded-full bg-brand transition-all duration-200 ${PROGRESS_WIDTH_CLASS[step]}`}
+                className={`h-full rounded-full bg-brand transition-all duration-200 ${
+                  isDuda
+                    ? step === 1
+                      ? 'w-1/2'
+                      : 'w-full'
+                    : PROGRESS_WIDTH_CLASS[step]
+                }`}
               />
             </div>
           </div>
@@ -1431,8 +1459,8 @@ export function AttendanceForm({ professional, onBack }: AttendanceFormProps) {
               </section>
             )}
 
-            {/* ETAPA 3 — Próximo retorno */}
-            {step === 3 && (
+            {/* ETAPA 3 — Próximo retorno (somente Laís) */}
+            {!isDuda && step === 3 && (
               <ReturnScheduleSection
                 professional={professional}
                 idPrefix="attendanceform-return"
@@ -1501,24 +1529,35 @@ export function AttendanceForm({ professional, onBack }: AttendanceFormProps) {
               <div className="grid grid-cols-2 gap-3 pt-1">
                 <button
                   type="button"
+                  disabled={isDuda && submitting}
                   onClick={() => goToStep(1)}
-                  className="min-h-[52px] px-5 py-3 rounded-2xl text-base font-semibold transition-colors btn-secondary inline-flex items-center justify-center gap-2"
+                  className="min-h-[52px] px-5 py-3 rounded-2xl text-base font-semibold transition-colors btn-secondary inline-flex items-center justify-center gap-2 disabled:opacity-60"
                 >
                   <ArrowLeft className="w-4 h-4" />
                   <span>Voltar</span>
                 </button>
-                <button
-                  type="button"
-                  onClick={handleNextFromStep}
-                  className="min-h-[52px] px-5 py-3 rounded-2xl text-base font-semibold transition-colors shadow-sm btn-primary inline-flex items-center justify-center gap-2"
-                >
-                  <span>Próximo</span>
-                  <ArrowRight className="w-4 h-4" />
-                </button>
+                {isDuda ? (
+                  <button
+                    type="submit"
+                    disabled={submitting}
+                    className="min-h-[52px] px-5 py-3 rounded-2xl disabled:opacity-60 text-base font-semibold transition-colors shadow-sm btn-primary"
+                  >
+                    {submitting ? 'Finalizando...' : 'Finalizar atendimento'}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={handleNextFromStep}
+                    className="min-h-[52px] px-5 py-3 rounded-2xl text-base font-semibold transition-colors shadow-sm btn-primary inline-flex items-center justify-center gap-2"
+                  >
+                    <span>Próximo</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </button>
+                )}
               </div>
             )}
 
-            {step === 3 && (
+            {!isDuda && step === 3 && (
               <div className="grid grid-cols-2 gap-3 pt-1">
                 <button
                   type="button"
